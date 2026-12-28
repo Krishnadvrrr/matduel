@@ -1,167 +1,148 @@
-"""First-Order Reliability Method (FORM) and Monte Carlo stress-strength model.
-
-Formulas & assumptions:
-- Strength R ~ Normal(mu_R, sigma_R):
-    mu_R = yield_MPa * weld_knockdown
-    combined_cov = sqrt(yield_cov^2 + weld_cov^2)
-    sigma_R = mu_R * combined_cov
-- Applied load stress S ~ Normal(mu_S, sigma_S):
-    mu_S = sigma_applied_MPa
-    sigma_S = LOAD_STRESS_COV * sigma_applied_MPa  (default 15%)
-- Reliability index:
-    beta = (mu_R - mu_S) / sqrt(sigma_R^2 + sigma_S^2)
-- Failure probability:
-    Pf = Phi(-beta)
-    Rel = 1 - Pf
-
-Special edge case:
-When ``sigma_applied_MPa == 0`` (zero load), beta is set to ``+inf``,
-``Pf = 0.0``, and ``Rel = 1.0``.
-"""
+"""Analytical (Cornell/FORM) and Monte Carlo structural reliability calculations."""
 
 from __future__ import annotations
 
-import math
-import random
 from dataclasses import dataclass
+from typing import Optional, Tuple
+
+import numpy as np
+from scipy.stats import norm
 
 import config
+from core.materials import Material
 
 
 @dataclass(frozen=True)
 class ReliabilityResult:
-    """Analytical FORM reliability metrics plus MC comparison."""
+    """Strength-vs-load reliability metrics (both analytical and Monte Carlo)."""
 
     mu_R_MPa: float
     sigma_R_MPa: float
     mu_S_MPa: float
     sigma_S_MPa: float
-    combined_cov: float
+    combined_cov_R: float
     beta: float
     pf_analytical: float
     reliability: float
     pf_mc: float
+    reliability_mc: float
+    mc_samples: int
 
 
-def normal_cdf(x: float) -> float:
-    """Standard normal cumulative distribution function Phi(x)."""
-    return 0.5 * (1.0 + math.erf(x / math.sqrt(2.0)))
+def combined_strength_cov(yield_cov: float, weld_cov: float) -> float:
+    """Combine independent material yield and weld-knockdown COVs in quadrature.
 
-
-def compute_reliability_analytical(
-    yield_MPa: float,
-    yield_cov: float,
-    weld_knockdown: float,
-    weld_cov: float,
-    sigma_applied_MPa: float,
-    load_cov: float | None = None,
-) -> tuple[float, float, float, float, float, float, float, float]:
-    """Compute analytical strength-load reliability parameters.
-
-    Returns:
-        (mu_R, sigma_R, mu_S, sigma_S, combined_cov, beta, pf, reliability)
+    Formula:
+        COV_R = sqrt(yield_cov^2 + weld_cov^2)
     """
-    if yield_MPa <= 0:
-        raise ValueError("Yield strength must be positive.")
-    if not (0 < weld_knockdown <= 1.0):
-        raise ValueError("weld_knockdown must be in (0, 1].")
     if yield_cov < 0 or weld_cov < 0:
-        raise ValueError("COVs cannot be negative.")
-    if sigma_applied_MPa < 0:
-        raise ValueError("Applied stress cannot be negative.")
-
-    eff_load_cov = config.LOAD_STRESS_COV if load_cov is None else load_cov
-    mu_R = yield_MPa * weld_knockdown
-    combined_cov = math.hypot(yield_cov, weld_cov)
-    sigma_R = max(mu_R * combined_cov, config.MIN_STD_PA)
-    mu_S = sigma_applied_MPa
-    sigma_S = eff_load_cov * sigma_applied_MPa
-
-    if sigma_applied_MPa == 0.0:
-        return (mu_R, sigma_R, 0.0, 0.0, combined_cov, float("inf"), 0.0, 1.0)
-
-    denom = math.hypot(sigma_R, sigma_S)
-    beta = (mu_R - mu_S) / denom
-    pf = min(max(normal_cdf(-beta), 0.0), 1.0)
-    reliability = 1.0 - pf
-    return (mu_R, sigma_R, mu_S, sigma_S, combined_cov, beta, pf, reliability)
+        raise ValueError("COVs must be non-negative.")
+    return float(np.sqrt(yield_cov**2 + weld_cov**2))
 
 
-def compute_pf_monte_carlo(
+def analytical_reliability(
     mu_R_MPa: float,
     sigma_R_MPa: float,
     mu_S_MPa: float,
     sigma_S_MPa: float,
-    n_samples: int | None = None,
-    seed: int | None = None,
-) -> float:
-    """Estimate failure probability P(R - S < 0) via Monte Carlo sampling.
+) -> Tuple[float, float, float]:
+    """Compute Cornell reliability index beta, failure probability Pf, and Rel = 1 - Pf.
 
-    Uses NumPy when installed for speed and falls back cleanly to Python's
-    seeded ``random.Random`` generator so tests run everywhere.
+    Formulas (independent Normal strength R and load stress S):
+        beta = (mu_R - mu_S) / sqrt(sigma_R^2 + sigma_S^2)
+        Pf   = Phi(-beta)
+        Rel  = 1 - Pf
+
+    Edge cases:
+        - If sigma_R == 0 and sigma_S == 0: deterministic comparison (beta = +/-inf).
     """
-    if mu_S_MPa == 0.0 and sigma_S_MPa == 0.0:
-        return 0.0
+    denom = float(np.sqrt(sigma_R_MPa**2 + sigma_S_MPa**2))
+    margin = mu_R_MPa - mu_S_MPa
+    if denom <= config.EPSILON:
+        if margin > 0:
+            return float("inf"), 0.0, 1.0
+        if margin < 0:
+            return float("-inf"), 1.0, 0.0
+        return 0.0, 0.5, 0.5
 
-    runs = config.DEFAULT_MC_RUNS if n_samples is None else int(n_samples)
-    if runs <= 0:
+    beta = float(margin / denom)
+    pf = float(norm.cdf(-beta))
+    rel = float(1.0 - pf)
+    return beta, pf, rel
+
+
+def monte_carlo_failure_probability(
+    mu_R_MPa: float,
+    sigma_R_MPa: float,
+    mu_S_MPa: float,
+    sigma_S_MPa: float,
+    n_samples: int = config.DEFAULT_MC_RUNS,
+    seed: Optional[int] = config.DEFAULT_SEED,
+    return_samples: bool = False,
+) -> Tuple[float, Optional[np.ndarray], Optional[np.ndarray]]:
+    """Estimate failure probability P(R <= S) via direct Normal Monte Carlo sampling."""
+    if n_samples <= 0:
         raise ValueError("n_samples must be positive.")
 
-    eff_seed = config.DEFAULT_RANDOM_SEED if seed is None else int(seed)
-
-    try:
-        import numpy as np  # type: ignore
-
-        rng = np.random.default_rng(eff_seed)
-        r_samples = rng.normal(mu_R_MPa, sigma_R_MPa, size=runs)
-        s_samples = rng.normal(mu_S_MPa, sigma_S_MPa, size=runs)
-        return float(np.mean(r_samples < s_samples))
-    except ImportError:
-        rng_py = random.Random(eff_seed)
-        failures = 0
-        for _ in range(runs):
-            r_val = rng_py.gauss(mu_R_MPa, sigma_R_MPa)
-            s_val = rng_py.gauss(mu_S_MPa, sigma_S_MPa)
-            if r_val < s_val:
-                failures += 1
-        return failures / float(runs)
+    rng = np.random.default_rng(seed)
+    R = rng.normal(loc=mu_R_MPa, scale=max(sigma_R_MPa, 0.0), size=n_samples)
+    S = rng.normal(loc=mu_S_MPa, scale=max(sigma_S_MPa, 0.0), size=n_samples)
+    pf_mc = float(np.mean(R <= S))
+    if return_samples:
+        return pf_mc, R, S
+    return pf_mc, None, None
 
 
 def evaluate_reliability(
-    yield_MPa: float,
-    yield_cov: float,
-    weld_knockdown: float,
-    weld_cov: float,
+    material: Material,
     sigma_applied_MPa: float,
-    n_mc_samples: int | None = None,
-    seed: int | None = None,
+    load_cov: float = config.LOAD_COV,
+    n_samples: int = config.DEFAULT_MC_RUNS,
+    seed: Optional[int] = config.DEFAULT_SEED,
 ) -> ReliabilityResult:
-    """Compute both analytical FORM and Monte Carlo reliability metrics."""
-    mu_R, sigma_R, mu_S, sigma_S, combined_cov, beta, pf, rel = (
-        compute_reliability_analytical(
-            yield_MPa=yield_MPa,
-            yield_cov=yield_cov,
-            weld_knockdown=weld_knockdown,
-            weld_cov=weld_cov,
-            sigma_applied_MPa=sigma_applied_MPa,
+    """Evaluate analytical and Monte Carlo reliability for a joined material zone.
+
+    Formulas:
+        mu_R    = yield_MPa * weld_knockdown
+        COV_R   = sqrt(yield_cov^2 + weld_cov^2)
+        sigma_R = mu_R * COV_R
+        mu_S    = sigma_applied_MPa
+        sigma_S = load_cov * sigma_applied_MPa
+    """
+    if sigma_applied_MPa < 0:
+        raise ValueError("sigma_applied_MPa must be non-negative.")
+    if load_cov < 0:
+        raise ValueError("load_cov must be non-negative.")
+
+    mu_R = float(material.yield_MPa * material.weld_knockdown)
+    cov_R = combined_strength_cov(material.yield_cov, material.weld_cov)
+    sigma_R = float(mu_R * cov_R)
+    mu_S = float(sigma_applied_MPa)
+    sigma_S = float(load_cov * sigma_applied_MPa)
+
+    if sigma_applied_MPa == 0.0:
+        beta = float("inf")
+        pf_ana = 0.0
+        rel_ana = 1.0
+        pf_mc = 0.0
+        rel_mc = 1.0
+    else:
+        beta, pf_ana, rel_ana = analytical_reliability(mu_R, sigma_R, mu_S, sigma_S)
+        pf_mc, _, _ = monte_carlo_failure_probability(
+            mu_R, sigma_R, mu_S, sigma_S, n_samples=n_samples, seed=seed
         )
-    )
-    pf_mc = compute_pf_monte_carlo(
-        mu_R_MPa=mu_R,
-        sigma_R_MPa=sigma_R,
-        mu_S_MPa=mu_S,
-        sigma_S_MPa=sigma_S,
-        n_samples=n_mc_samples,
-        seed=seed,
-    )
+        rel_mc = float(1.0 - pf_mc)
+
     return ReliabilityResult(
         mu_R_MPa=mu_R,
         sigma_R_MPa=sigma_R,
         mu_S_MPa=mu_S,
         sigma_S_MPa=sigma_S,
-        combined_cov=combined_cov,
+        combined_cov_R=cov_R,
         beta=beta,
-        pf_analytical=pf,
-        reliability=rel,
+        pf_analytical=pf_ana,
+        reliability=rel_ana,
         pf_mc=pf_mc,
+        reliability_mc=rel_mc,
+        mc_samples=n_samples,
     )

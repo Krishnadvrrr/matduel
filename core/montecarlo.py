@@ -1,223 +1,191 @@
-"""Monte Carlo confidence & uncertainty propagation for MatDuel.
-
-Samples:
-1. Weight vectors ``(w_weight, w_cost, w_repair)`` from a Dirichlet distribution
-   centered on the user's selected weights (concentration = alpha_scale * w).
-2. Material property uncertainties (density, E, yield strength, weld knockdown,
-   price, repair cost factor) via clipped Normal perturbations.
-
-Reports ``P(best_j)`` = share of Monte Carlo trials where feasible candidate ``j``
-achieves the highest score, plus sampled strength vs load arrays for the winner
-histogram.
-"""
+"""Vectorized Dirichlet-weight and material-uncertainty Monte Carlo ranking engine."""
 
 from __future__ import annotations
 
-import math
-import random
-from dataclasses import dataclass
-from typing import Dict, List
+from dataclasses import dataclass, replace
+from typing import Dict, List, Mapping, Optional
+
+import numpy as np
+from scipy.stats import norm
 
 import config
-from core.reliability import normal_cdf
-from core.scoring import CandidateEvaluation, PartSpec, normalize_weights
+from core.cost import get_process_cost_params
+from core.critic_rules import CriticRule, evaluate_critic
+from core.materials import Material, PartSpec, get_material_by_name
+from core.physics import vectorized_physics
+from core.scoring import CandidateEvaluation, MitigationState, normalize_weights
 
 
 @dataclass(frozen=True)
-class MonteCarloConfidence:
-    """Outputs of the Dirichlet weight + property uncertainty simulation."""
+class MonteCarloRankingResult:
+    """Output of Monte Carlo weight + material property uncertainty ranking."""
 
     n_runs: int
-    seed: int
-    p_best_by_material: Dict[str, float]
-    all_rejected_share: float
-    winner_strength_samples_MPa: List[float]
-    winner_load_samples_MPa: List[float]
+    p_best: Dict[str, float]
+    win_counts: Dict[str, int]
+    mean_scores: Dict[str, float]
+    eligible_only_mode: bool
 
 
-def _sample_dirichlet_py(rng: random.Random, alphas: List[float]) -> List[float]:
-    """Sample from Dirichlet(alphas) using standard-library Gamma variates."""
-    draws = [rng.gammavariate(max(a, 1e-3), 1.0) for a in alphas]
-    total = sum(draws)
-    if total <= 0.0:
-        return [1.0 / len(alphas)] * len(alphas)
-    return [d / total for d in draws]
+def _vec_min_max_lower_better(matrix: np.ndarray) -> np.ndarray:
+    """Min-max normalize each row (shape: [n_runs, n_mats]) so lower is better."""
+    row_min = np.min(matrix, axis=1, keepdims=True)
+    row_max = np.max(matrix, axis=1, keepdims=True)
+    span = row_max - row_min
+    out = np.ones_like(matrix)
+    mask = span[:, 0] > config.EPSILON
+    out[mask] = (row_max[mask] - matrix[mask]) / span[mask]
+    return out
 
 
-def run_confidence_simulation(
-    evaluations: List[CandidateEvaluation],
+def run_ranking_monte_carlo(
+    materials: List[Material],
     spec: PartSpec,
-    n_runs: int | None = None,
-    seed: int | None = None,
+    rules: List[CriticRule],
+    weights: Mapping[str, float],
+    n_runs: int = config.DEFAULT_MC_RUNS,
+    seed: Optional[int] = config.DEFAULT_SEED,
+    mitigations: Optional[Dict[str, MitigationState]] = None,
     use_critic: bool = True,
-    histogram_samples: int = 1000,
-) -> MonteCarloConfidence:
-    """Compute P(best_j) via Dirichlet weight & material property sampling."""
-    runs = config.DEFAULT_MC_RUNS if n_runs is None else int(n_runs)
-    eff_seed = config.DEFAULT_RANDOM_SEED if seed is None else int(seed)
-    w_w, w_c, w_r = normalize_weights(spec.w_weight, spec.w_cost, spec.w_repair)
-    alphas = [
-        max(w_w * config.DIRICHLET_CONCENTRATION_SCALE, 0.25),
-        max(w_c * config.DIRICHLET_CONCENTRATION_SCALE, 0.25),
-        max(w_r * config.DIRICHLET_CONCENTRATION_SCALE, 0.25),
-    ]
+    concentration: float = config.DIRICHLET_CONCENTRATION,
+    property_covs: Optional[Dict[str, float]] = None,
+) -> MonteCarloRankingResult:
+    """Compute P(best_j) by sampling Dirichlet weights and material property uncertainty.
 
-    feasible_indices = [i for i, e in enumerate(evaluations) if not e.rejected]
-    counts: Dict[str, int] = {e.material.name: 0 for e in evaluations}
-    all_rejected = 0
+    Each of the `n_runs` trials:
+      1. Draws weights (w_weight, w_cost, w_join_repair) ~ Dirichlet(alpha) where
+         alpha_i = max(base_w_i * concentration, DIRICHLET_ALPHA_FLOOR).
+      2. Perturbs material density, E, yield strength, price, and weld knockdown
+         using clipped Normal multipliers with COVs from CSV / config.
+      3. Recomputes thickness, mass, cost, applied stress, analytical beta/Rel,
+         row-wise min-max normalization, and Score_j = Rel_j * Surv_j * sum(w_i * n_ij).
+      4. Checks max mass / max cost feasibility and awards the win to the highest
+         scoring eligible candidate (falls back to all candidates if none eligible).
+    """
+    if n_runs <= 0:
+        raise ValueError("n_runs must be strictly positive.")
+    if not materials:
+        return MonteCarloRankingResult(0, {}, {}, {}, True)
 
-    if not feasible_indices:
-        all_rejected = runs
-        return MonteCarloConfidence(
-            n_runs=runs,
-            seed=eff_seed,
-            p_best_by_material={k: 0.0 for k in counts},
-            all_rejected_share=1.0,
-            winner_strength_samples_MPa=[],
-            winner_load_samples_MPa=[],
+    rng = np.random.default_rng(seed)
+    n_mats = len(materials)
+    w_norm = normalize_weights(weights)
+    w_vec = np.array([w_norm["weight"], w_norm["cost"], w_norm["joining_repair"]], dtype=float)
+    alpha = np.maximum(w_vec * concentration, config.DIRICHLET_ALPHA_FLOOR)
+    sampled_weights = rng.dirichlet(alpha, size=n_runs)  # [n_runs, 3]
+
+    covs = property_covs if property_covs is not None else config.PROPERTY_MC_COVS
+    joined_mat = get_material_by_name(materials, spec.joined_to)
+    mit_map = mitigations if mitigations is not None else {}
+
+    masses = np.empty((n_runs, n_mats), dtype=float)
+    costs = np.empty((n_runs, n_mats), dtype=float)
+    jr_burdens = np.empty((n_runs, n_mats), dtype=float)
+    reliabilities = np.empty((n_runs, n_mats), dtype=float)
+    survivals = np.empty(n_mats, dtype=float)
+
+    effective_volume = max(int(spec.annual_volume), 1)
+    for j, mat in enumerate(materials):
+        m_state = mit_map.get(mat.name, MitigationState(applied_rule_ids=set()))
+        cost_params = get_process_cost_params(mat.name)
+        process_total = float(cost_params["process_unit_inr"] + cost_params["tooling_inr"] / effective_volume)
+        join_cost = float(cost_params["join_inr"])
+        repair_full = float(config.BASE_REPAIR_COST_INR * mat.repair_cost_factor)
+        expected_repair = float(mat.p_damage * repair_full)
+        fixed_jr = join_cost + expected_repair + float(m_state.extra_cost_inr)
+
+        # Sample correlated-free property perturbations around nominal values
+        rho_s = mat.density_kg_m3 * np.clip(
+            rng.normal(1.0, covs.get("density_kg_m3", 0.0), size=n_runs), 0.70, 1.30
         )
-
-    # Pre-extract nominal arrays for fast iteration
-    n_cand = len(evaluations)
-    base_mass = [e.physics.mass_kg for e in evaluations]
-    base_cost = [e.cost.total_cost_inr for e in evaluations]
-    base_repair = [e.material.repair_cost_factor for e in evaluations]
-    base_rel = [e.reliability.reliability for e in evaluations]
-    base_surv = [e.surv if use_critic else 1.0 for e in evaluations]
-    base_sigma_s = [e.reliability.mu_S_MPa for e in evaluations]
-    base_yield = [e.material.yield_MPa for e in evaluations]
-    base_yield_cov = [e.material.yield_cov for e in evaluations]
-    base_wk = [e.material.weld_knockdown for e in evaluations]
-    base_wcov = [e.material.weld_cov for e in evaluations]
-
-    try:
-        import numpy as np  # type: ignore
-
-        rng = np.random.default_rng(eff_seed)
-        weights = rng.dirichlet(alphas, size=runs)  # (runs, 3)
-
-        # Perturb mass, cost, repair, and yield/weld reliability simultaneously
-        mass_s = np.maximum(
-            0.1,
-            np.array(base_mass)[None, :]
-            * rng.normal(1.0, config.PROPERTY_DENSITY_COV, size=(runs, n_cand)),
+        E_s = mat.E_GPa * np.clip(
+            rng.normal(1.0, covs.get("E_GPa", 0.0), size=n_runs), 0.60, 1.40
         )
-        cost_s = np.maximum(
-            1.0,
-            np.array(base_cost)[None, :]
-            * rng.normal(1.0, config.PROPERTY_PRICE_COV, size=(runs, n_cand)),
+        price_s = mat.price_inr_per_kg * np.clip(
+            rng.normal(1.0, covs.get("price_inr_per_kg", 0.0), size=n_runs), 0.50, 1.60
         )
-        rep_s = np.maximum(
-            0.1,
-            np.array(base_repair)[None, :]
-            * rng.normal(1.0, config.PROPERTY_REPAIR_COV, size=(runs, n_cand)),
+        yield_s = mat.yield_MPa * np.clip(
+            rng.normal(1.0, mat.yield_cov, size=n_runs), 0.40, 1.60
         )
+        wk_s = mat.weld_knockdown * np.clip(
+            rng.normal(1.0, mat.weld_cov, size=n_runs), 0.40, 1.40
+        )
+        wk_s = np.clip(wk_s, 0.10, 1.0)
 
-        # Min-max normalize row-wise (higher is better)
-        m_hi = mass_s.max(axis=1, keepdims=True)
-        m_lo = mass_s.min(axis=1, keepdims=True)
-        n_mass = np.where(m_hi - m_lo > 1e-12, (m_hi - mass_s) / (m_hi - m_lo), 1.0)
+        _, mass_s, sigma_s = vectorized_physics(rho_s, E_s, spec)
+        mat_cost_s = mass_s * price_s * (1.0 + mat.scrap_fraction)
+        total_cost_s = mat_cost_s + process_total + fixed_jr
 
-        c_hi = cost_s.max(axis=1, keepdims=True)
-        c_lo = cost_s.min(axis=1, keepdims=True)
-        n_cost = np.where(c_hi - c_lo > 1e-12, (c_hi - cost_s) / (c_hi - c_lo), 1.0)
+        if spec.load_n == 0.0:
+            rel_s = np.ones(n_runs, dtype=float)
+        else:
+            mu_R_s = yield_s * wk_s
+            cov_R = float(np.sqrt(mat.yield_cov**2 + mat.weld_cov**2))
+            sigma_R_s = mu_R_s * cov_R
+            sigma_S_s = config.LOAD_COV * sigma_s
+            denom = np.sqrt(sigma_R_s**2 + sigma_S_s**2)
+            beta_s = (mu_R_s - sigma_s) / np.maximum(denom, config.EPSILON)
+            rel_s = 1.0 - norm.cdf(-beta_s)
 
-        r_hi = rep_s.max(axis=1, keepdims=True)
-        r_lo = rep_s.min(axis=1, keepdims=True)
-        n_rep = np.where(r_hi - r_lo > 1e-12, (r_hi - rep_s) / (r_hi - r_lo), 1.0)
-
-        # Perturb strength capacity slightly to reflect batch-to-batch uncertainty
-        mu_R_base = np.array(base_yield) * np.array(base_wk)
-        comb_cov = np.sqrt(np.array(base_yield_cov) ** 2 + np.array(base_wcov) ** 2)
-        mu_R_s = np.maximum(1.0, mu_R_base[None, :] * rng.normal(1.0, 0.03, size=(runs, n_cand)))
-        sigma_R_s = np.maximum(1e-6, mu_R_s * comb_cov[None, :])
-        mu_S_arr = np.array(base_sigma_s)[None, :]
-        sigma_S_arr = config.LOAD_STRESS_COV * mu_S_arr
-
-        denom = np.sqrt(sigma_R_s**2 + sigma_S_arr**2)
-        beta_s = np.where(mu_S_arr > 0, (mu_R_s - mu_S_arr) / denom, 10.0)
-        # Fast normal CDF approximation via erfc/erf vectorized unavailable in bare numpy
-        # Use scipy if available, otherwise exact math.erf via baseline rel perturbation
-        try:
-            from scipy.stats import norm  # type: ignore
-
-            rel_s = norm.cdf(beta_s)
-        except ImportError:
-            rel_s = np.clip(
-                np.array(base_rel)[None, :] * rng.normal(1.0, 0.005, size=(runs, n_cand)),
-                0.0,
-                1.0,
+        if use_critic:
+            # Survival depends primarily on discrete rules & galvanic potential
+            nom_critic = evaluate_critic(
+                material=mat,
+                joined_to_material=joined_mat,
+                rules=rules,
+                mass_kg=float(np.mean(mass_s)),
+                total_cost_inr=float(np.mean(total_cost_s)),
+                repair_cost_inr=repair_full,
+                applied_mitigations=m_state.applied_rule_ids,
             )
+            survivals[j] = nom_critic.survival
+        else:
+            survivals[j] = 1.0
 
-        utility = (
-            weights[:, 0:1] * n_mass
-            + weights[:, 1:2] * n_cost
-            + weights[:, 2:3] * n_rep
-        )
-        scores = rel_s * np.array(base_surv)[None, :] * utility
+        masses[:, j] = mass_s
+        costs[:, j] = total_cost_s
+        jr_burdens[:, j] = fixed_jr
+        reliabilities[:, j] = rel_s
 
-        # Mask rejected candidates
-        mask = np.array([e.rejected for e in evaluations], dtype=bool)
-        scores[:, mask] = -1.0
-        winners = np.argmax(scores, axis=1)
-        for i in range(n_cand):
-            counts[evaluations[i].material.name] = int(np.sum(winners == i))
-    except ImportError:
-        rng_py = random.Random(eff_seed)
-        # Pre-compute slight perturbation spreads for speed in pure Python
-        for _ in range(runs):
-            w0, w1, w2 = _sample_dirichlet_py(rng_py, alphas)
-            ms = [max(0.1, base_mass[i] * rng_py.gauss(1.0, config.PROPERTY_DENSITY_COV)) for i in range(n_cand)]
-            cs = [max(1.0, base_cost[i] * rng_py.gauss(1.0, config.PROPERTY_PRICE_COV)) for i in range(n_cand)]
-            rs = [max(0.1, base_repair[i] * rng_py.gauss(1.0, config.PROPERTY_REPAIR_COV)) for i in range(n_cand)]
-            m_lo, m_hi = min(ms), max(ms)
-            c_lo, c_hi = min(cs), max(cs)
-            r_lo, r_hi = min(rs), max(rs)
+    n_mass = _vec_min_max_lower_better(masses)
+    n_cost = _vec_min_max_lower_better(costs)
+    n_jr = _vec_min_max_lower_better(jr_burdens)
 
-            best_idx = -1
-            best_score = -1.0
-            for i in feasible_indices:
-                nm = (m_hi - ms[i]) / (m_hi - m_lo) if m_hi - m_lo > 1e-12 else 1.0
-                nc = (c_hi - cs[i]) / (c_hi - c_lo) if c_hi - c_lo > 1e-12 else 1.0
-                nr = (r_hi - rs[i]) / (r_hi - r_lo) if r_hi - r_lo > 1e-12 else 1.0
-                # Strength perturbation
-                mu_r = max(1.0, base_yield[i] * base_wk[i] * rng_py.gauss(1.0, 0.03))
-                comb = math.hypot(base_yield_cov[i], base_wcov[i])
-                sr = max(1e-6, mu_r * comb)
-                ms_val = base_sigma_s[i]
-                if ms_val == 0.0:
-                    rel_val = 1.0
-                else:
-                    ss = config.LOAD_STRESS_COV * ms_val
-                    beta = (mu_r - ms_val) / math.hypot(sr, ss)
-                    rel_val = normal_cdf(beta)
-                sc = rel_val * base_surv[i] * (w0 * nm + w1 * nc + w2 * nr)
-                if sc > best_score:
-                    best_score = sc
-                    best_idx = i
-            if best_idx >= 0:
-                counts[evaluations[best_idx].material.name] += 1
+    w_w = sampled_weights[:, 0:1]
+    w_c = sampled_weights[:, 1:2]
+    w_j = sampled_weights[:, 2:3]
+    utility = w_w * n_mass + w_c * n_cost + w_j * n_jr
+    scores = reliabilities * survivals[np.newaxis, :] * utility
 
-    # Strength vs Load histogram samples for the top feasible winner
-    winner = evaluations[feasible_indices[0]]
-    rng_hist = random.Random(eff_seed + 999)
-    n_hist = max(200, min(histogram_samples, runs))
-    w_strength = [
-        rng_hist.gauss(winner.reliability.mu_R_MPa, winner.reliability.sigma_R_MPa)
-        for _ in range(n_hist)
-    ]
-    w_load = [
-        rng_hist.gauss(winner.reliability.mu_S_MPa, winner.reliability.sigma_S_MPa)
-        if winner.reliability.mu_S_MPa > 0
-        else 0.0
-        for _ in range(n_hist)
-    ]
+    feasible = (masses <= spec.max_mass_kg) & (costs <= spec.max_cost_inr)
+    any_feasible = np.any(feasible, axis=1)
+    eligible_only_mode = bool(np.mean(any_feasible) >= 0.5)
 
-    return MonteCarloConfidence(
-        n_runs=runs,
-        seed=eff_seed,
-        p_best_by_material={k: v / float(runs) for k, v in counts.items()},
-        all_rejected_share=all_rejected / float(runs),
-        winner_strength_samples_MPa=w_strength,
-        winner_load_samples_MPa=w_load,
+    masked_scores = np.where(feasible, scores, -1.0)
+    fallback_winners = np.argmax(scores, axis=1)
+    feasible_winners = np.argmax(masked_scores, axis=1)
+    winners = np.where(any_feasible, feasible_winners, fallback_winners)
+
+    counts_arr = np.bincount(winners, minlength=n_mats)
+    win_counts = {materials[j].name: int(counts_arr[j]) for j in range(n_mats)}
+    p_best = {materials[j].name: float(counts_arr[j] / n_runs) for j in range(n_mats)}
+    mean_scores = {materials[j].name: float(np.mean(scores[:, j])) for j in range(n_mats)}
+
+    return MonteCarloRankingResult(
+        n_runs=n_runs,
+        p_best=p_best,
+        win_counts=win_counts,
+        mean_scores=mean_scores,
+        eligible_only_mode=eligible_only_mode,
     )
+
+
+def attach_p_best(
+    evaluations: List[CandidateEvaluation],
+    mc_result: MonteCarloRankingResult,
+) -> List[CandidateEvaluation]:
+    """Attach Monte Carlo P(best) values to CandidateEvaluation objects."""
+    return [
+        replace(ev, p_best=mc_result.p_best.get(ev.material.name, 0.0))
+        for ev in evaluations
+    ]

@@ -1,82 +1,85 @@
-"""Total lifecycle manufacturing and repair cost model for MatDuel.
-
-Formula:
-    C_total = m * c_mat * (1 + scrap) + C_process + C_join + p_dmg * C_repair
-
-where:
-    - ``m`` is panel mass (kg)
-    - ``c_mat`` is raw material price (INR/kg)
-    - ``scrap`` is manufacturing scrap fraction
-    - ``C_process = process_base_inr + tooling_inr / max(annual_volume, 1)``
-    - ``C_join = join_cost_inr + extra_mitigation_cost_inr``
-    - ``C_repair = DEFAULT_REPAIR_BASE_INR * repair_cost_factor``
-    - ``p_dmg`` is annual/lifecycle probability of service damage requiring repair
-
-All placeholder cost parameters live in ``config.py``.
-"""
+"""Part manufacturing, joining, repair, and mitigation cost model."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Dict, Optional
 
 import config
+from core.materials import Material
 
 
 @dataclass(frozen=True)
 class CostBreakdown:
-    """Itemized per-part cost breakdown in INR."""
+    """Itemized per-part cost components in INR."""
 
     material_cost_inr: float
     process_cost_inr: float
+    tooling_amortized_inr: float
     join_cost_inr: float
     expected_repair_cost_inr: float
+    repair_cost_full_inr: float
     mitigation_cost_inr: float
     total_cost_inr: float
 
+    @property
+    def joining_repair_burden_inr(self) -> float:
+        """Combined joining, expected repair, and mitigation cost for scoring."""
+        return self.join_cost_inr + self.expected_repair_cost_inr + self.mitigation_cost_inr
 
-def compute_cost_breakdown(
-    material_name: str,
+
+def get_process_cost_params(material_name: str, cost_config: Optional[Dict[str, Dict[str, float]]] = None) -> Dict[str, float]:
+    """Fetch placeholder process, tooling, and joining cost parameters for a material."""
+    cfg = cost_config if cost_config is not None else config.PROCESS_COST_CONFIG
+    return cfg.get(material_name, config.DEFAULT_PROCESS_COST)
+
+
+def compute_total_cost(
+    material: Material,
     mass_kg: float,
-    price_inr_per_kg: float,
-    scrap_fraction: float,
-    repair_cost_factor: float,
-    p_damage: float,
     annual_volume: int,
     extra_mitigation_cost_inr: float = 0.0,
+    cost_config: Optional[Dict[str, Dict[str, float]]] = None,
+    base_repair_cost_inr: Optional[float] = None,
 ) -> CostBreakdown:
-    """Calculate total per-part cost and itemized components in INR."""
-    if mass_kg < 0 or price_inr_per_kg < 0:
-        raise ValueError("Mass and material price cannot be negative.")
-    if scrap_fraction < 0:
-        raise ValueError("Scrap fraction cannot be negative.")
-    if not (0.0 <= p_damage <= 1.0):
-        raise ValueError("Damage probability p_damage must be in [0, 1].")
-    if annual_volume <= 0:
-        raise ValueError("Annual volume must be a positive integer.")
+    """Compute total per-part cost including scrap, processing, joining, and expected repair.
 
-    overrides = config.MATERIAL_PROCESS_COSTS.get(material_name, {})
-    process_base = overrides.get("process_base_inr", config.DEFAULT_PROCESS_BASE_INR)
-    join_base = overrides.get("join_cost_inr", config.DEFAULT_JOIN_COST_INR)
-    tooling_total = overrides.get("tooling_inr", config.DEFAULT_TOOLING_INR)
+    Formula:
+        C_total = m * c_mat * (1 + scrap) + C_process + C_join + p_dmg * C_repair + C_mitigation
+    where:
+        C_process = process_unit_inr + tooling_inr / max(annual_volume, 1)
+        C_repair  = base_repair_cost_inr * repair_cost_factor
 
-    material_cost = mass_kg * price_inr_per_kg * (1.0 + scrap_fraction)
-    process_cost = process_base + (tooling_total / float(annual_volume))
-    join_cost = join_base
-    c_repair = config.DEFAULT_REPAIR_BASE_INR * repair_cost_factor
-    expected_repair_cost = p_damage * c_repair
-    total_cost = (
-        material_cost
-        + process_cost
-        + join_cost
-        + expected_repair_cost
-        + extra_mitigation_cost_inr
-    )
+    Assumptions:
+        - Straight-line single-year tooling amortization (placeholder model).
+        - Process/joining/repair costs are placeholder INR values from config.py.
+    """
+    if mass_kg < 0:
+        raise ValueError("mass_kg must be non-negative.")
+    if extra_mitigation_cost_inr < 0:
+        raise ValueError("extra_mitigation_cost_inr must be non-negative.")
 
+    params = get_process_cost_params(material.name, cost_config)
+    base_repair = config.BASE_REPAIR_COST_INR if base_repair_cost_inr is None else base_repair_cost_inr
+    effective_volume = max(int(annual_volume), 1)
+
+    material_cost = float(mass_kg * material.price_inr_per_kg * (1.0 + material.scrap_fraction))
+    process_unit = float(params["process_unit_inr"])
+    tooling_amortized = float(params["tooling_inr"] / effective_volume)
+    process_total = process_unit + tooling_amortized
+    join_cost = float(params["join_inr"])
+    repair_full = float(base_repair * material.repair_cost_factor)
+    expected_repair = float(material.p_damage * repair_full)
+    mitigation_cost = float(extra_mitigation_cost_inr)
+
+    total = material_cost + process_total + join_cost + expected_repair + mitigation_cost
     return CostBreakdown(
         material_cost_inr=material_cost,
-        process_cost_inr=process_cost,
+        process_cost_inr=process_total,
+        tooling_amortized_inr=tooling_amortized,
         join_cost_inr=join_cost,
-        expected_repair_cost_inr=expected_repair_cost,
-        mitigation_cost_inr=extra_mitigation_cost_inr,
-        total_cost_inr=total_cost,
+        expected_repair_cost_inr=expected_repair,
+        repair_cost_full_inr=repair_full,
+        mitigation_cost_inr=mitigation_cost,
+        total_cost_inr=float(total),
     )

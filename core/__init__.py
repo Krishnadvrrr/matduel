@@ -1,1 +1,1 @@
-"""MatDuel deterministic engineering pipeline and adversarial agent core."""
+"""MatDuel core deterministic math pipeline and adversarial agents."""

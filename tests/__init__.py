@@ -1,1 +1,1 @@
-"""Unit test package for MatDuel."""
+"""Unit tests for MatDuel."""

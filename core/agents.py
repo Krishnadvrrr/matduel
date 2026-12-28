@@ -1,441 +1,579 @@
-"""Two-agent adversarial simulation: Proposer, Critic, and deterministic Judge.
-
-- **Proposer**: Picks top feasible candidate, explains its physics/cost rationale,
-  and responds to a Critic flaw challenge by applying a targeted mitigation
-  (reducing ``p_k`` and adding cost), then triggers deterministic re-scoring.
-- **Critic**: Evaluates every active flaw rule on the current leader, selects the
-  single most damaging unmitigated flaw, and cites exact computed evidence.
-- **Judge**: Deterministic controller (not an LLM). Runs up to ``MAX_DEBATE_ROUNDS``
-  (default 3) and halts early when the leader survives (``Surv >= 0.80``), when
-  no unmitigated flaws remain, or when all candidates are rejected.
-
-Optional LLM mode (OpenAI-compatible client, API key from env var) ONLY rewrites
-explanation prose and never alters any computed numerical value.
-"""
+"""Two-agent adversarial simulation: Proposer, Critic, deterministic Judge, and optional LLM rewriter."""
 
 from __future__ import annotations
 
+import json
 import os
+import re
 from dataclasses import dataclass, field
-from typing import Dict, List, Optional, Set
+from typing import Dict, List, Mapping, Optional
 
 import config
 from core.critic_rules import CriticRule, TriggeredFlaw
-from core.materials import Material
-from core.montecarlo import MonteCarloConfidence, run_confidence_simulation
-from core.scoring import CandidateEvaluation, PartSpec, evaluate_all_candidates
+from core.gemini_pool import GeminiKeyPool, get_gemini_pool
+from core.materials import Material, PartSpec
+from core.montecarlo import MonteCarloRankingResult, attach_p_best, run_ranking_monte_carlo
+from core.scoring import CandidateEvaluation, MitigationState, evaluate_all_candidates
 
 
-@dataclass
-class BattleMessage:
-    """One turn in the Proposer / Critic / Judge transcript."""
+@dataclass(frozen=True)
+class ProposerMessage:
+    """Structured argument and optional mitigation produced by the Proposer agent."""
 
     round_num: int
-    speaker: str  # "Proposer" | "Critic" | "Judge"
-    target_material: str
-    headline: str
-    message: str
-    evidence: str
-    score_after: float
-    surv_after: float
-    weight_score: float
-    cost_score: float
-    risk_score: float
+    leader_name: str
+    top_candidates: tuple[str, ...]
+    text: str
     mitigation_applied: Optional[str] = None
+    mitigation_cost_inr: float = 0.0
+    join_method: str = config.DEFAULT_JOIN_METHOD
+    source_key: str = "Rule-based"
+    model_used: str = ""
 
 
-@dataclass
-class SimulationOutput:
-    """Complete output of a MatDuel run (single-agent or two-agent)."""
+@dataclass(frozen=True)
+class CriticMessage:
+    """Structured flaw challenge produced by the Critic agent."""
 
-    spec: PartSpec
-    use_critic: bool
-    llm_mode_used: bool
-    rounds_completed: int
-    stop_reason: str
+    round_num: int
+    target_name: str
+    challenged_rule_id: Optional[str]
+    challenged_rule_name: Optional[str]
+    flaw_probability: float
+    survival_before: float
+    text: str
+    evidence: Dict[str, object] = field(default_factory=dict)
+    source_key: str = "Rule-based"
+    model_used: str = ""
+
+
+@dataclass(frozen=True)
+class RoundRecord:
+    """Full snapshot of one Judge-orchestrated Proposer vs Critic round."""
+
+    round_num: int
     evaluations: List[CandidateEvaluation]
-    transcript: List[BattleMessage]
-    mc_confidence: MonteCarloConfidence
+    leader: Optional[CandidateEvaluation]
+    proposer_message: ProposerMessage
+    critic_message: CriticMessage
+    mitigation_action: Optional[str]
+    stopped_reason: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class BattleResult:
+    """Complete outcome of the MatDuel simulation (two-agent or baseline)."""
+
+    rounds: List[RoundRecord]
+    final_evaluations: List[CandidateEvaluation]
+    mc_result: MonteCarloRankingResult
     winner: Optional[CandidateEvaluation]
-    why_not_others: List[Dict[str, str]] = field(default_factory=list)
+    stopped_reason: str
+    use_critic: bool
+    llm_used: bool
+    llm_status: str
+    mitigations: Dict[str, MitigationState]
 
 
-def _rewrite_with_llm(text: str, role: str, api_key: str, model: str, base_url: str) -> str:
-    """Optionally polish explanation prose with an OpenAI-compatible LLM.
+class ExplanationRewriter:
+    """Optional Gemini round-robin (or OpenAI-compatible) prose rewriter that guards numbers.
 
-    Falls back silently to the original rule-based text if the SDK or call fails.
-    Numbers are strictly preserved via instruction and caller never mutates metrics.
+    Prefers the 4-key Gemini round-robin pool (`core.gemini_pool`) whenever
+    Gemini API keys are configured. Falls back cleanly to a single
+    `OPENAI_API_KEY` if set, or to deterministic offline templates if disabled,
+    missing keys, exhausted, or if the LLM alters any numeric token.
     """
-    try:
-        from openai import OpenAI  # type: ignore
 
-        client = OpenAI(api_key=api_key, base_url=base_url)
-        resp = client.chat.completions.create(
-            model=model,
-            temperature=0.2,
-            max_tokens=160,
-            messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        f"You are the {role} agent in MatDuel, an automotive materials screening tool. "
-                        "Rewrite the supplied engineering statement concisely in 2 sentences. "
-                        "Preserve EVERY number, unit, rule ID, and material name verbatim. Do not add claims."
-                    ),
-                },
-                {"role": "user", "content": text},
-            ],
+    def __init__(
+        self,
+        enabled: bool = False,
+        model: str = config.DEFAULT_LLM_MODEL,
+        api_key_env: str = config.DEFAULT_LLM_ENV_VAR,
+        base_url_env: str = config.DEFAULT_LLM_BASE_URL_ENV_VAR,
+        gemini_pool: Optional[GeminiKeyPool] = None,
+    ) -> None:
+        self.enabled = enabled
+        self.model = model
+        self.api_key = os.getenv(api_key_env, "").strip()
+        self.base_url = os.getenv(base_url_env, "").strip() or None
+        self.used = False
+        self.status = "Rule-based (offline)"
+        self._client = None
+        self._gemini_pool: Optional[GeminiKeyPool] = None
+        self.keys_used: List[str] = []
+
+        if self.enabled:
+            pool = gemini_pool if gemini_pool is not None else get_gemini_pool()
+            if pool.has_keys:
+                self._gemini_pool = pool
+                snap = pool.status_snapshot()
+                self.model = snap["model"]
+                self.status = (
+                    f"Gemini round-robin ({snap['active_keys']}/{snap['total_keys']} active, {self.model})"
+                )
+            elif not self.api_key:
+                self.status = f"Fallback to rule-based (no Gemini keys or {api_key_env} set)"
+            else:
+                try:
+                    from openai import OpenAI  # type: ignore
+
+                    kwargs: Dict[str, object] = {
+                        "api_key": self.api_key,
+                        "timeout": config.DEFAULT_LLM_TIMEOUT_S,
+                    }
+                    if self.base_url:
+                        kwargs["base_url"] = self.base_url
+                    self._client = OpenAI(**kwargs)
+                    self.status = f"LLM enabled ({self.model})"
+                except Exception as exc:
+                    self._client = None
+                    self.status = f"Fallback to rule-based (init error: {exc.__class__.__name__})"
+
+    @staticmethod
+    def _extract_numbers(text: str) -> set[str]:
+        normalized = text.replace(",", "")
+        out: set[str] = set()
+        for tok in re.findall(r"\d+(?:\.\d+)?", normalized):
+            try:
+                out.add(f"{float(tok):.6g}")
+            except ValueError:
+                out.add(tok)
+        return out
+
+    def rewrite_with_meta(
+        self, role: str, template_text: str, facts: Dict[str, object]
+    ) -> tuple[str, str, str]:
+        """Rewrite template prose, returning `(text, source_key_label, model_used)`."""
+        if not self.enabled or (self._gemini_pool is None and self._client is None):
+            return template_text, "Rule-based", ""
+
+        system_prompt = (
+            f"You are the {role} agent in MatDuel, an adversarial automotive material "
+            "selection simulation. Speak concisely as a senior materials engineer. "
+            "NEVER alter, drop, or invent any number, rule_id, or material name."
         )
-        content = resp.choices[0].message.content
-        return content.strip() if content else text
-    except Exception:
+        prompt = (
+            f"Rewrite the {role} statement below into sharp, persuasive engineering prose "
+            "(max 4 sentences). STRICT RULE: Preserve EVERY number, rule_id, and material "
+            "name EXACTLY as written in the draft.\n\n"
+            f"Verified facts JSON: {json.dumps(facts, default=str)}\n\n"
+            f"Draft:\n{template_text}"
+        )
+
+        # Preferred path: Gemini round-robin pool with automatic exhaustion failover
+        if self._gemini_pool is not None:
+            try:
+                res = self._gemini_pool.generate(
+                    prompt=prompt,
+                    role=role,
+                    system_prompt=system_prompt,
+                    temperature=0.25,
+                    max_tokens=260,
+                )
+                orig_nums = self._extract_numbers(template_text)
+                new_nums = self._extract_numbers(res.text)
+                if not orig_nums.issubset(new_nums):
+                    self.status = (
+                        f"Gemini output guarded (numeric mismatch on {res.key_label}); used rule-based text"
+                    )
+                    return template_text, f"{res.key_label} (guarded)", res.model
+                self.used = True
+                self.keys_used.append(res.key_label)
+                snap = self._gemini_pool.status_snapshot()
+                self.status = (
+                    f"Gemini round-robin ({snap['active_keys']}/{snap['total_keys']} active, {res.model})"
+                )
+                return res.text, res.key_label, res.model
+            except Exception as exc:
+                self.status = f"Fallback to rule-based ({exc})"
+                return template_text, "Fallback (rule-based)", ""
+
+        # Secondary path: single OpenAI-compatible client
+        try:
+            response = self._client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.2,
+                max_tokens=240,
+            )
+            candidate = (response.choices[0].message.content or "").strip()
+            if not candidate:
+                return template_text, "Rule-based", ""
+            orig_nums = self._extract_numbers(template_text)
+            new_nums = self._extract_numbers(candidate)
+            if not orig_nums.issubset(new_nums):
+                self.status = "LLM output rejected (numeric mismatch); used rule-based text"
+                return template_text, "LLM (guarded)", self.model
+            self.used = True
+            return candidate, f"OpenAI ({self.model})", self.model
+        except Exception as exc:
+            self.status = f"Fallback to rule-based (API error: {exc.__class__.__name__})"
+            return template_text, "Fallback (rule-based)", ""
+
+    def rewrite(self, role: str, template_text: str, facts: Dict[str, object]) -> str:
+        """Backward-compatible wrapper returning rewritten prose only."""
+        text, _, _ = self.rewrite_with_meta(role, template_text, facts)
         return text
 
 
-def _pick_leader(evals: List[CandidateEvaluation]) -> Optional[CandidateEvaluation]:
-    for e in evals:
-        if not e.rejected:
-            return e
-    return None
-
-
-def _pick_most_damaging_flaw(leader: CandidateEvaluation) -> Optional[TriggeredFlaw]:
-    candidates = [
-        f
-        for f in leader.flaws
-        if not f.mitigated and f.effective_p_k >= config.MIN_FLAW_PROB_TO_ATTACK
-    ]
-    if not candidates:
+def _pick_leader(evaluations: List[CandidateEvaluation]) -> Optional[CandidateEvaluation]:
+    """Pick highest-scoring eligible candidate, or None if all are rejected."""
+    eligible = [ev for ev in evaluations if ev.status == "eligible"]
+    if not eligible:
         return None
-    return max(candidates, key=lambda f: f.effective_p_k)
+    return max(eligible, key=lambda ev: ev.final_score)
 
 
-def _build_why_not_others(evals: List[CandidateEvaluation], winner: Optional[CandidateEvaluation]) -> List[Dict[str, str]]:
-    notes: List[Dict[str, str]] = []
-    for e in evals:
-        if winner is not None and e.material.name == winner.material.name:
-            continue
-        if e.rejected:
-            reason = "; ".join(e.rejection_reasons)
-        elif winner is not None:
-            score_gap = winner.score - e.score
-            reason = (
-                f"Feasible but scored {score_gap:.3f} lower than {winner.material.name} "
-                f"(Score {e.score:.3f} vs {winner.score:.3f}; primary risk: {e.main_risk})."
-            )
-        else:
-            reason = "No feasible winner found."
-        notes.append(
-            {
-                "material": e.material.name,
-                "verdict": e.verdict,
-                "reason": reason,
-                "main_risk": e.main_risk,
-            }
-        )
-    return notes
+def proposer_build_message(
+    round_num: int,
+    evaluations: List[CandidateEvaluation],
+    leader: Optional[CandidateEvaluation],
+    previous_mitigation: Optional[str],
+    rewriter: ExplanationRewriter,
+) -> ProposerMessage:
+    """Proposer agent picks top candidates and states quantitative rationale."""
+    eligible = [ev for ev in evaluations if ev.status == "eligible"]
+    top_names = tuple(ev.material.name for ev in eligible[:3])
 
-
-def run_matduel(
-    materials: List[Material],
-    joined_to: Material,
-    rules: List[CriticRule],
-    spec: PartSpec,
-    use_critic: bool = True,
-    n_mc_runs: int | None = None,
-    seed: int | None = None,
-    llm_mode: bool = False,
-) -> SimulationOutput:
-    """Execute the deterministic MatDuel simulation and adversarial judge loop."""
-    eff_runs = config.DEFAULT_MC_RUNS if n_mc_runs is None else int(n_mc_runs)
-    eff_seed = config.DEFAULT_RANDOM_SEED if seed is None else int(seed)
-    api_key = os.getenv("OPENAI_API_KEY", "").strip()
-    use_llm = bool(llm_mode and api_key)
-    llm_model = os.getenv("OPENAI_MODEL", config.DEFAULT_LLM_MODEL)
-    llm_base = os.getenv("OPENAI_BASE_URL", config.DEFAULT_LLM_BASE_URL)
-
-    def maybe_polish(text: str, role: str) -> str:
-        if use_llm:
-            return _rewrite_with_llm(text, role, api_key, llm_model, llm_base)
-        return text
-
-    mitigations: Dict[str, Set[str]] = {}
-    transcript: List[BattleMessage] = []
-
-    # Initial scoring pass
-    evals = evaluate_all_candidates(
-        materials=materials,
-        joined_to=joined_to,
-        rules=rules,
-        spec=spec,
-        mitigations_by_material=mitigations,
-        use_critic=use_critic,
-        n_mc_samples=min(eff_runs, 2000),
-        seed=eff_seed,
-    )
-
-    leader = _pick_leader(evals)
     if leader is None:
-        mc = run_confidence_simulation(evals, spec, n_runs=eff_runs, seed=eff_seed, use_critic=use_critic)
-        transcript.append(
-            BattleMessage(
-                round_num=1,
-                speaker="Judge",
-                target_material="None",
-                headline="All candidates rejected",
-                message=(
-                    f"Every candidate violated mass (<= {spec.max_mass_kg:.1f} kg) or cost "
-                    f"(<= INR {spec.max_cost_inr:,.0f}) constraints. Relax spec limits and re-run."
-                ),
-                evidence=f"0 / {len(evals)} feasible candidates",
-                score_after=0.0,
-                surv_after=0.0,
-                weight_score=0.0,
-                cost_score=0.0,
-                risk_score=0.0,
-            )
+        text = (
+            "No candidate satisfies both max mass and max cost constraints. "
+            "Recommend relaxing mass or cost targets, or switching to a ribbed/multi-material geometry."
         )
-        return SimulationOutput(
-            spec=spec,
-            use_critic=use_critic,
-            llm_mode_used=use_llm,
-            rounds_completed=0,
-            stop_reason="All candidates rejected by mass or cost constraints.",
-            evaluations=evals,
-            transcript=transcript,
-            mc_confidence=mc,
-            winner=None,
-            why_not_others=_build_why_not_others(evals, None),
+        return ProposerMessage(
+            round_num=round_num,
+            leader_name="None",
+            top_candidates=(),
+            text=text,
         )
 
-    # Single-agent baseline: skip critic & mitigation loop
-    if not use_critic:
-        base_msg = (
-            f"Proposer selects {leader.material.name} for the {spec.part_type} joined to {joined_to.name}. "
-            f"Mass is {leader.physics.mass_kg:.2f} kg (t={leader.physics.thickness_m*1000:.2f} mm), "
-            f"total cost is INR {leader.cost.total_cost_inr:,.0f}, beta={leader.reliability.beta:.2f}, "
-            f"and Score={leader.score:.3f} (no critic penalty applied)."
-        )
-        transcript.append(
-            BattleMessage(
-                round_num=1,
-                speaker="Proposer",
-                target_material=leader.material.name,
-                headline=f"Baseline proposal: {leader.material.name}",
-                message=maybe_polish(base_msg, "Proposer"),
-                evidence=f"Rel={leader.reliability.reliability:.4f}, Ashby={leader.physics.ashby_index:.1f}, Surv=1.00 (critic disabled)",
-                score_after=leader.score,
-                surv_after=1.0,
-                weight_score=leader.n_mass,
-                cost_score=leader.n_cost,
-                risk_score=1.0,
-            )
-        )
-        mc = run_confidence_simulation(evals, spec, n_runs=eff_runs, seed=eff_seed, use_critic=False)
-        for e in evals:
-            e.p_best = mc.p_best_by_material.get(e.material.name, 0.0)
-        return SimulationOutput(
-            spec=spec,
-            use_critic=False,
-            llm_mode_used=use_llm,
-            rounds_completed=1,
-            stop_reason="Single-agent baseline complete (critic loop disabled).",
-            evaluations=evals,
-            transcript=transcript,
-            mc_confidence=mc,
-            winner=leader,
-            why_not_others=_build_why_not_others(evals, leader),
-        )
-
-    # Two-agent adversarial loop controlled by deterministic Judge
-    rounds_completed = 0
-    stop_reason = f"Reached maximum debate rounds ({config.MAX_DEBATE_ROUNDS})."
-
-    # Compute unpenalized baseline so the Proposer opens with the naive best pick
-    # (exposing why a single-agent recommender misses critical joining/corrosion flaws)
-    baseline_evals = evaluate_all_candidates(
-        materials=materials,
-        joined_to=joined_to,
-        rules=rules,
-        spec=spec,
-        mitigations_by_material={},
-        use_critic=False,
-        n_mc_samples=min(eff_runs, 2000),
-        seed=eff_seed,
+    alt_text = (
+        f" Runners-up: {', '.join(top_names[1:])}." if len(top_names) > 1 else ""
     )
-    opening_pick_name = (_pick_leader(baseline_evals) or leader).material.name
+    mit_clause = f" After applying mitigation '{previous_mitigation}'," if previous_mitigation else ""
+    beta_str = "inf" if leader.reliability.beta == float("inf") else f"{leader.reliability.beta:.2f}"
+    draft = (
+        f"Round {round_num}:{mit_clause} I propose {leader.material.name} "
+        f"(join: {leader.join_method}) as the leading candidate. "
+        f"Mass is {leader.physics.mass_kg:.2f} kg, total cost is INR {leader.cost.total_cost_inr:,.0f}, "
+        f"Ashby index is {leader.physics.ashby_index:.1f}, reliability index beta={beta_str} "
+        f"(Rel={leader.reliability.reliability:.4f}), Critic survival Surv={leader.critic.survival:.3f}, "
+        f"and composite Score={leader.final_score:.4f}.{alt_text}"
+    )
+    facts = {
+        "material": leader.material.name,
+        "mass_kg": round(leader.physics.mass_kg, 2),
+        "cost_inr": round(leader.cost.total_cost_inr, 0),
+        "ashby_index": round(leader.physics.ashby_index, 1),
+        "beta": beta_str,
+        "rel": round(leader.reliability.reliability, 4),
+        "surv": round(leader.critic.survival, 3),
+        "score": round(leader.final_score, 4),
+        "join_method": leader.join_method,
+    }
+    text, source_key, model_used = rewriter.rewrite_with_meta("Proposer", draft, facts)
+    return ProposerMessage(
+        round_num=round_num,
+        leader_name=leader.material.name,
+        top_candidates=top_names,
+        text=text,
+        mitigation_applied=previous_mitigation,
+        mitigation_cost_inr=leader.cost.mitigation_cost_inr,
+        join_method=leader.join_method,
+        source_key=source_key,
+        model_used=model_used,
+    )
 
-    for rnd in range(1, config.MAX_DEBATE_ROUNDS + 1):
-        rounds_completed = rnd
-        leader = _pick_leader(evals)
-        if leader is None:
-            stop_reason = "All candidates rejected after mitigation cost updates."
-            break
 
-        # On Round 1, spotlight the Proposer's naive opening choice before critique
-        target = (
-            next((e for e in evals if e.material.name == opening_pick_name and not e.rejected), leader)
-            if rnd == 1
-            else leader
+def critic_build_message(
+    round_num: int,
+    leader: Optional[CandidateEvaluation],
+    rewriter: ExplanationRewriter,
+) -> tuple[CriticMessage, Optional[TriggeredFlaw]]:
+    """Critic agent evaluates all active flaws on the leader and challenges the worst one."""
+    if leader is None:
+        return (
+            CriticMessage(
+                round_num=round_num,
+                target_name="None",
+                challenged_rule_id=None,
+                challenged_rule_name=None,
+                flaw_probability=0.0,
+                survival_before=0.0,
+                text="All candidates violate hard mass/cost limits; no feasible leader to critique.",
+            ),
+            None,
         )
 
-        # Proposer opening rationale on Round 1
-        if rnd == 1:
-            base_target = next(
-                (e for e in baseline_evals if e.material.name == target.material.name),
-                target,
-            )
-            prop_msg = (
-                f"Proposer leads with {target.material.name} for the {spec.part_type} joined to {joined_to.name}. "
-                f"Required thickness is {target.physics.thickness_m*1000:.2f} mm, mass {target.physics.mass_kg:.2f} kg, "
-                f"cost INR {target.cost.total_cost_inr:,.0f}, analytical beta={target.reliability.beta:.2f} "
-                f"(Rel={target.reliability.reliability:.4f}), baseline Score={base_target.score:.3f} (Surv={target.surv:.3f} after rules)."
-            )
-            transcript.append(
-                BattleMessage(
-                    round_num=rnd,
-                    speaker="Proposer",
-                    target_material=target.material.name,
-                    headline=f"Opening proposal: {target.material.name}",
-                    message=maybe_polish(prop_msg, "Proposer"),
-                    evidence=f"BaseScore={base_target.score:.3f}, Score={target.score:.3f}, Ashby={target.physics.ashby_index:.1f}, Pf={target.reliability.pf_analytical:.4e}",
-                    score_after=target.score,
-                    surv_after=target.surv,
-                    weight_score=target.n_mass,
-                    cost_score=target.n_cost,
-                    risk_score=target.surv,
-                )
-            )
-
-        # Judge check before critique
-        if target.surv >= config.SURVIVAL_THRESHOLD:
-            stop_reason = (
-                f"Judge stopped at Round {rnd}: {target.material.name} passed survival threshold "
-                f"(Surv {target.surv:.3f} >= {config.SURVIVAL_THRESHOLD:.2f})."
-            )
-            transcript.append(
-                BattleMessage(
-                    round_num=rnd,
-                    speaker="Judge",
-                    target_material=target.material.name,
-                    headline=f"Threshold cleared: {target.material.name}",
-                    message=stop_reason,
-                    evidence=f"Surv={target.surv:.3f} >= {config.SURVIVAL_THRESHOLD:.2f}, Score={target.score:.3f}",
-                    score_after=target.score,
-                    surv_after=target.surv,
-                    weight_score=target.n_mass,
-                    cost_score=target.n_cost,
-                    risk_score=target.surv,
-                )
-            )
-            break
-
-        # Critic selects the most damaging unmitigated flaw on target
-        flaw = _pick_most_damaging_flaw(target)
-        if flaw is None:
-            stop_reason = (
-                f"Judge stopped at Round {rnd}: no unmitigated flaws remain on {target.material.name} "
-                f"(Surv={target.surv:.3f})."
-            )
-            transcript.append(
-                BattleMessage(
-                    round_num=rnd,
-                    speaker="Judge",
-                    target_material=target.material.name,
-                    headline=f"No further flaws on {target.material.name}",
-                    message=stop_reason,
-                    evidence=f"Surv={target.surv:.3f}, Score={target.score:.3f}",
-                    score_after=target.score,
-                    surv_after=target.surv,
-                    weight_score=target.n_mass,
-                    cost_score=target.n_cost,
-                    risk_score=target.surv,
-                )
-            )
-            break
-
-        critic_msg = (
-            f"Challenge against {target.material.name}: {flaw.title} adds failure probability "
-            f"p_k={flaw.effective_p_k:.3f}, pulling survival down to Surv={target.surv:.3f}. "
-            f"{flaw.explanation} Evidence: {flaw.evidence}."
+    worst = leader.critic.worst_flaw
+    if worst is None:
+        draft = (
+            f"Round {round_num}: No unmitigated flaw rules remain active for {leader.material.name}. "
+            f"Current survival factor is Surv={leader.critic.survival:.3f}. Challenge closed."
         )
-        transcript.append(
-            BattleMessage(
-                round_num=rnd,
-                speaker="Critic",
-                target_material=target.material.name,
-                headline=f"Attack: {flaw.title}",
-                message=maybe_polish(critic_msg, "Critic"),
-                evidence=f"Rule={flaw.id}, p_k={flaw.effective_p_k:.3f}, {flaw.evidence}",
-                score_after=target.score,
-                surv_after=target.surv,
-                weight_score=target.n_mass,
-                cost_score=target.n_cost,
-                risk_score=target.surv,
-            )
+        c_text, c_key, c_model = rewriter.rewrite_with_meta(
+            "Critic",
+            draft,
+            {"material": leader.material.name, "surv": round(leader.critic.survival, 3)},
+        )
+        return (
+            CriticMessage(
+                round_num=round_num,
+                target_name=leader.material.name,
+                challenged_rule_id=None,
+                challenged_rule_name=None,
+                flaw_probability=0.0,
+                survival_before=leader.critic.survival,
+                text=c_text,
+                source_key=c_key,
+                model_used=c_model,
+            ),
+            None,
         )
 
-        # Proposer responds with targeted mitigation and re-scores
-        prev_score = target.score
-        prev_surv = target.surv
-        prev_cost = target.cost.total_cost_inr
-        mitigations.setdefault(target.material.name, set()).add(flaw.id)
+    draft = (
+        f"Round {round_num} challenge against {leader.material.name} "
+        f"[rule_id={worst.rule_id}]: {worst.explanation} "
+        f"This flaw carries p_k={worst.effective_p_k:.3f}, pulling survival down to "
+        f"Surv={leader.critic.survival:.3f}. "
+        f"Required action: {worst.mitigation} "
+        f"(est. +INR {worst.mitigation_cost_inr:,.0f}, reduces p_k by {worst.mitigation_p_reduction * 100:.0f}%)."
+    )
+    evidence = {
+        "rule_id": worst.rule_id,
+        "rule_name": worst.name,
+        "p_k": round(worst.effective_p_k, 3),
+        "surv": round(leader.critic.survival, 3),
+        "mitigation_cost_inr": worst.mitigation_cost_inr,
+        "reduction_pct": round(worst.mitigation_p_reduction * 100, 0),
+        "galvanic_diff_V": round(leader.critic.galvanic_diff_V, 2),
+    }
+    text, source_key, model_used = rewriter.rewrite_with_meta("Critic", draft, evidence)
+    return (
+        CriticMessage(
+            round_num=round_num,
+            target_name=leader.material.name,
+            challenged_rule_id=worst.rule_id,
+            challenged_rule_name=worst.name,
+            flaw_probability=worst.effective_p_k,
+            survival_before=leader.critic.survival,
+            text=text,
+            evidence=evidence,
+            source_key=source_key,
+            model_used=model_used,
+        ),
+        worst,
+    )
 
+
+def apply_mitigation(
+    mitigations: Dict[str, MitigationState],
+    material_name: str,
+    flaw: TriggeredFlaw,
+) -> Dict[str, MitigationState]:
+    """Return updated mitigations dict with `flaw`'s mitigation applied to `material_name`."""
+    updated = dict(mitigations)
+    current = updated.get(material_name, MitigationState(applied_rule_ids=set()))
+    if flaw.rule_id in current.applied_rule_ids:
+        return updated
+
+    new_ids = set(current.applied_rule_ids)
+    new_ids.add(flaw.rule_id)
+    new_notes = list(current.notes) if current.notes else []
+    new_notes.append(f"{flaw.name}: {flaw.mitigation} (+INR {flaw.mitigation_cost_inr:,.0f})")
+    updated[material_name] = MitigationState(
+        applied_rule_ids=new_ids,
+        extra_cost_inr=current.extra_cost_inr + flaw.mitigation_cost_inr,
+        join_method=flaw.mitigation_join_method,
+        notes=new_notes,
+    )
+    return updated
+
+
+def run_battle(
+    materials: List[Material],
+    spec: PartSpec,
+    rules: List[CriticRule],
+    weights: Mapping[str, float],
+    use_critic: bool = True,
+    max_rounds: int = config.MAX_BATTLE_ROUNDS,
+    survival_threshold: float = config.SURVIVAL_THRESHOLD,
+    mc_runs: int = config.DEFAULT_MC_RUNS,
+    seed: Optional[int] = config.DEFAULT_SEED,
+    use_llm: bool = False,
+    llm_model: str = config.DEFAULT_LLM_MODEL,
+) -> BattleResult:
+    """Deterministic Judge loop running Proposer vs Critic for up to `max_rounds`.
+
+    Stops early when:
+      - No eligible candidate exists (all rejected for mass/cost).
+      - Critic loop is disabled (single-agent baseline mode).
+      - The current leader achieves Surv >= survival_threshold.
+      - No unmitigated flaw rules remain to address on the current leader.
+    """
+    rewriter = ExplanationRewriter(enabled=use_llm, model=llm_model)
+    mitigations: Dict[str, MitigationState] = {}
+    rounds: List[RoundRecord] = []
+    last_mitigation_label: Optional[str] = None
+    stopped_reason = f"Reached max rounds ({max_rounds})"
+
+    effective_max_rounds = max(1, int(max_rounds)) if use_critic else 1
+    evals: List[CandidateEvaluation] = []
+
+    for round_num in range(1, effective_max_rounds + 1):
         evals = evaluate_all_candidates(
             materials=materials,
-            joined_to=joined_to,
-            rules=rules,
             spec=spec,
-            mitigations_by_material=mitigations,
-            use_critic=True,
-            n_mc_samples=min(eff_runs, 2000),
-            seed=eff_seed,
+            rules=rules,
+            weights=weights,
+            mitigations=mitigations,
+            use_critic=use_critic,
+            mc_samples=mc_runs,
+            seed=seed,
         )
-        updated_same = next((e for e in evals if e.material.name == target.material.name), target)
-        new_leader = _pick_leader(evals)
-        lead_change = (
-            f"Lead shifts to {new_leader.material.name} (Score {new_leader.score:.3f}, Surv {new_leader.surv:.3f})."
-            if new_leader is not None and new_leader.material.name != target.material.name
-            else f"{target.material.name} retains the lead."
+        leader = _pick_leader(evals)
+        prop_msg = proposer_build_message(
+            round_num=round_num,
+            evaluations=evals,
+            leader=leader,
+            previous_mitigation=last_mitigation_label,
+            rewriter=rewriter,
         )
-        new_flaw_p = flaw.base_p_k * flaw.mitigation_p_factor
-        rebut_msg = (
-            f"Mitigated {flaw.title} on {target.material.name} using {flaw.mitigation_name} "
-            f"(+INR {flaw.mitigation_cost_inr:,.0f}). Penalty drops from p_k={flaw.effective_p_k:.3f} to {new_flaw_p:.3f}; "
-            f"Surv rises {prev_surv:.3f} -> {updated_same.surv:.3f}, cost INR {prev_cost:,.0f} -> "
-            f"INR {updated_same.cost.total_cost_inr:,.0f}, Score {prev_score:.3f} -> {updated_same.score:.3f}. {lead_change}"
+
+        if not use_critic:
+            critic_msg = CriticMessage(
+                round_num=round_num,
+                target_name=leader.material.name if leader else "None",
+                challenged_rule_id=None,
+                challenged_rule_name=None,
+                flaw_probability=0.0,
+                survival_before=1.0,
+                text="Single-agent baseline mode active: Critic loop skipped (Surv fixed at 1.000).",
+            )
+            stopped_reason = "Single-agent baseline (Critic disabled)"
+            rounds.append(
+                RoundRecord(
+                    round_num=round_num,
+                    evaluations=evals,
+                    leader=leader,
+                    proposer_message=prop_msg,
+                    critic_message=critic_msg,
+                    mitigation_action=None,
+                    stopped_reason=stopped_reason,
+                )
+            )
+            break
+
+        critic_msg, worst_flaw = critic_build_message(round_num, leader, rewriter)
+
+        if leader is None:
+            stopped_reason = "All candidates rejected (exceeded mass or cost limits)"
+            rounds.append(
+                RoundRecord(
+                    round_num=round_num,
+                    evaluations=evals,
+                    leader=None,
+                    proposer_message=prop_msg,
+                    critic_message=critic_msg,
+                    mitigation_action=None,
+                    stopped_reason=stopped_reason,
+                )
+            )
+            break
+
+        if leader.critic.survival >= survival_threshold:
+            stopped_reason = (
+                f"Leader {leader.material.name} survived "
+                f"(Surv={leader.critic.survival:.3f} >= {survival_threshold:.2f})"
+            )
+            rounds.append(
+                RoundRecord(
+                    round_num=round_num,
+                    evaluations=evals,
+                    leader=leader,
+                    proposer_message=prop_msg,
+                    critic_message=critic_msg,
+                    mitigation_action=None,
+                    stopped_reason=stopped_reason,
+                )
+            )
+            break
+
+        if worst_flaw is None:
+            stopped_reason = (
+                f"No unmitigated flaws left for {leader.material.name} "
+                f"(Surv={leader.critic.survival:.3f})"
+            )
+            rounds.append(
+                RoundRecord(
+                    round_num=round_num,
+                    evaluations=evals,
+                    leader=leader,
+                    proposer_message=prop_msg,
+                    critic_message=critic_msg,
+                    mitigation_action=None,
+                    stopped_reason=stopped_reason,
+                )
+            )
+            break
+
+        mit_action = (
+            f"Applied to {leader.material.name}: {worst_flaw.mitigation} "
+            f"(+INR {worst_flaw.mitigation_cost_inr:,.0f}, "
+            f"p_{worst_flaw.rule_id} reduced {worst_flaw.mitigation_p_reduction * 100:.0f}%)"
         )
-        transcript.append(
-            BattleMessage(
-                round_num=rnd,
-                speaker="Proposer",
-                target_material=target.material.name,
-                headline=f"Mitigation: {flaw.mitigation_name}",
-                message=maybe_polish(rebut_msg, "Proposer"),
-                evidence=f"+INR {flaw.mitigation_cost_inr:,.0f}, p_k {flaw.effective_p_k:.3f} -> {new_flaw_p:.3f}",
-                score_after=updated_same.score,
-                surv_after=updated_same.surv,
-                weight_score=updated_same.n_mass,
-                cost_score=updated_same.n_cost,
-                risk_score=updated_same.surv,
-                mitigation_applied=flaw.mitigation_name,
+        rounds.append(
+            RoundRecord(
+                round_num=round_num,
+                evaluations=evals,
+                leader=leader,
+                proposer_message=prop_msg,
+                critic_message=critic_msg,
+                mitigation_action=mit_action,
+                stopped_reason=None,
             )
         )
+        mitigations = apply_mitigation(mitigations, leader.material.name, worst_flaw)
+        last_mitigation_label = worst_flaw.mitigation
 
-    final_winner = _pick_leader(evals)
-    mc = run_confidence_simulation(evals, spec, n_runs=eff_runs, seed=eff_seed, use_critic=True)
-    for e in evals:
-        e.p_best = mc.p_best_by_material.get(e.material.name, 0.0)
+        # If this was the last round, re-score once after final mitigation so
+        # the final table reflects the Proposer's last response.
+        if round_num == effective_max_rounds:
+            evals = evaluate_all_candidates(
+                materials=materials,
+                spec=spec,
+                rules=rules,
+                weights=weights,
+                mitigations=mitigations,
+                use_critic=use_critic,
+                mc_samples=mc_runs,
+                seed=seed,
+            )
 
-    return SimulationOutput(
+    mc_result = run_ranking_monte_carlo(
+        materials=materials,
         spec=spec,
-        use_critic=True,
-        llm_mode_used=use_llm,
-        rounds_completed=rounds_completed,
-        stop_reason=stop_reason,
-        evaluations=evals,
-        transcript=transcript,
-        mc_confidence=mc,
-        winner=final_winner,
-        why_not_others=_build_why_not_others(evals, final_winner),
+        rules=rules,
+        weights=weights,
+        n_runs=mc_runs,
+        seed=seed,
+        mitigations=mitigations,
+        use_critic=use_critic,
+    )
+    final_evals = attach_p_best(evals, mc_result)
+    winner = _pick_leader(final_evals)
+
+    return BattleResult(
+        rounds=rounds,
+        final_evaluations=final_evals,
+        mc_result=mc_result,
+        winner=winner,
+        stopped_reason=stopped_reason,
+        use_critic=use_critic,
+        llm_used=rewriter.used,
+        llm_status=rewriter.status,
+        mitigations=mitigations,
     )

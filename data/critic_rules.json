@@ -1,74 +1,84 @@
-[
-  {
-    "id": "brittle_intermetallic_joint",
-    "title": "Brittle Intermetallic Joint",
-    "condition": "is_aluminum and joined_is_steel",
-    "p_k": 0.24,
-    "explanation": "Direct fusion welding of aluminium to steel produces hard, brittle Fe-Al intermetallic layers (FeAl3, Fe2Al5) that drastically reduce peel and fatigue life.",
-    "mitigation": "Switch from fusion welding to adhesive bonding combined with self-piercing rivets (SPR) or friction stir / bimetallic transition strips.",
-    "mitigation_cost_inr": 2600,
-    "mitigation_p_factor": 0.20,
-    "mitigation_name": "SPR + structural adhesive hybrid joint",
-    "source_note": "PLACEHOLDER - replace with cited value"
+{
+  "metadata": {
+    "note": "PLACEHOLDER rule probabilities, thresholds, and mitigation costs - replace with cited OEM/FMEA data."
   },
-  {
-    "id": "high_repair_cost",
-    "title": "High Field Repair Cost",
-    "condition": "repair_cost_factor >= 2.2",
-    "p_k": 0.18,
-    "explanation": "Post-crash or field servicing requires specialized tooling, bonding fixtures, or full module replacement (repair_cost_factor >= 2.2).",
-    "mitigation": "Introduce bolted replaceable perimeter flanges and modular crash-zone sub-assemblies to lower depot repair cost.",
-    "mitigation_cost_inr": 1900,
-    "mitigation_p_factor": 0.35,
-    "mitigation_name": "Modular bolted service flange design",
-    "source_note": "PLACEHOLDER - replace with cited value"
-  },
-  {
-    "id": "supply_price_volatility",
-    "title": "Supply & Price Volatility",
-    "condition": "price_inr_per_kg >= 500",
-    "p_k": 0.15,
-    "explanation": "Raw material unit price exceeds INR 500/kg, exposing high-volume automotive production to feedstock volatility and constrained regional supply.",
-    "mitigation": "Lock in dual-source rolling contracts and incorporate closed-loop scrap return to hedge material price swings.",
-    "mitigation_cost_inr": 1100,
-    "mitigation_p_factor": 0.45,
-    "mitigation_name": "Dual-source contract & closed-loop scrap rebate",
-    "source_note": "PLACEHOLDER - replace with cited value"
-  },
-  {
-    "id": "high_carbon_footprint",
-    "title": "High Embodied Carbon Footprint",
-    "condition": "density_kg_m3 < 5000 and price_inr_per_kg >= 250",
-    "p_k": 0.12,
-    "explanation": "Primary refining energy for lightweight high-cost alloys or composites creates elevated cradle-to-gate CO2e unless secondary content is specified.",
-    "mitigation": "Specify high-recycled-content secondary ingot or renewable-power feedstock certification with supplier EPDs.",
-    "mitigation_cost_inr": 950,
-    "mitigation_p_factor": 0.35,
-    "mitigation_name": "Secondary recycled feedstock specification",
-    "source_note": "PLACEHOLDER - replace with cited value"
-  },
-  {
-    "id": "low_weldability",
-    "title": "Low Weldability & HAZ Softening",
-    "condition": "weld_knockdown <= 0.72",
-    "p_k": 0.19,
-    "explanation": "Severe heat-affected zone (HAZ) softening or weld cracking risk lowers effective joint yield strength to <= 72% of parent material.",
-    "mitigation": "Use cold-joining (adhesive + mechanical fasteners) or friction stir welding (FSW) to minimize heat input and recover joint strength.",
-    "mitigation_cost_inr": 1750,
-    "mitigation_p_factor": 0.25,
-    "mitigation_name": "Cold-joining / low-heat FSW process",
-    "source_note": "PLACEHOLDER - replace with cited value"
-  },
-  {
-    "id": "thermal_distortion",
-    "title": "Thermal Expansion Mismatch",
-    "condition": "is_light_alloy and joined_is_steel",
-    "p_k": 0.14,
-    "explanation": "Large CTE mismatch between light alloy (~23e-6 /K for Al, ~26e-6 /K for Mg) and steel frame (~12e-6 /K) causes e-coat oven distortion and cyclic shear stress.",
-    "mitigation": "Apply flexible structural adhesive bondlines with slotted compliance holes to absorb differential thermal expansion during paint bake.",
-    "mitigation_cost_inr": 1200,
-    "mitigation_p_factor": 0.25,
-    "mitigation_name": "Compliant flexible adhesive + slotted mounts",
-    "source_note": "PLACEHOLDER - replace with cited value"
-  }
-]
+  "rules": [
+    {
+      "id": "brittle_intermetallic_al_steel",
+      "name": "Brittle Intermetallic Joint (Al-to-Steel)",
+      "condition": "material_family == 'aluminium' and joined_family == 'steel'",
+      "p_k": 0.28,
+      "explanation": "Direct fusion welding of aluminium ({name}) to steel ({joined_to}) forms brittle Fe-Al intermetallic phases (e.g., FeAl3, Fe2Al5) that sharply reduce fatigue and crash peel strength.",
+      "mitigation": "Switch to structural adhesive + self-piercing riveting (SPR) or friction stir spot/bimetallic transition strip.",
+      "mitigation_cost_inr": 850.0,
+      "mitigation_p_reduction": 0.75,
+      "mitigation_join_method": "SPR + structural epoxy adhesive"
+    },
+    {
+      "id": "low_weldability",
+      "name": "Low Weldability / Severe HAZ Knockdown",
+      "condition": "weld_knockdown <= 0.65",
+      "p_k": 0.26,
+      "explanation": "Candidate {name} has weld_knockdown={weld_knockdown:.2f} (<= 0.65), indicating high susceptibility to hot cracking or severe heat-affected-zone (HAZ) softening in welded joints.",
+      "mitigation": "Avoid fusion welding; use adhesive bonding combined with mechanical fasteners or flow-drill screws.",
+      "mitigation_cost_inr": 950.0,
+      "mitigation_p_reduction": 0.70,
+      "mitigation_join_method": "Adhesive + flow-drill screws"
+    },
+    {
+      "id": "mg_dissimilar_corrosion",
+      "name": "Magnesium Dissimilar-Joint Corrosion & Spallation",
+      "condition": "material_family == 'magnesium' and joined_family != 'magnesium'",
+      "p_k": 0.24,
+      "explanation": "Magnesium alloy {name} joined to {joined_to} suffers accelerated crevice/pitting corrosion and requires strict barrier protection in road-salt underbody environments.",
+      "mitigation": "Apply plasma electrolytic oxidation (PEO) coating with dielectric sealant and aluminium isolation shims.",
+      "mitigation_cost_inr": 1400.0,
+      "mitigation_p_reduction": 0.62,
+      "mitigation_join_method": "Adhesive + PEO-coated isolated fasteners"
+    },
+    {
+      "id": "high_repair_cost",
+      "name": "High Post-Damage Repair Cost",
+      "condition": "repair_cost_factor >= 2.2",
+      "p_k": 0.20,
+      "explanation": "Candidate {name} has repair_cost_factor={repair_cost_factor:.2f} (>= 2.2), increasing warranty and collision replacement exposure (estimated repair INR {repair_cost_inr:,.0f}).",
+      "mitigation": "Design modular bolt-on sacrificial outer flanges so minor impacts replace low-cost brackets rather than the full assembly.",
+      "mitigation_cost_inr": 600.0,
+      "mitigation_p_reduction": 0.55,
+      "mitigation_join_method": "Modular bolted sub-assembly"
+    },
+    {
+      "id": "supply_price_volatility",
+      "name": "Supply Chain & Price Volatility",
+      "condition": "price_inr_per_kg >= 1500",
+      "p_k": 0.18,
+      "explanation": "Candidate {name} costs INR {price_inr_per_kg:,.0f}/kg (>= 1,500), exposing the program to aerospace-grade supply bottlenecks and raw-material price swings.",
+      "mitigation": "Establish dual-source long-term supply agreements or restrict material to localized high-stress reinforcement patches.",
+      "mitigation_cost_inr": 700.0,
+      "mitigation_p_reduction": 0.45,
+      "mitigation_join_method": "Hybrid localized reinforcement"
+    },
+    {
+      "id": "high_carbon_footprint",
+      "name": "High Embodied Carbon Footprint",
+      "condition": "embodied_co2_kg_per_kg >= 12.0",
+      "p_k": 0.15,
+      "explanation": "Candidate {name} has an estimated placeholder embodied carbon of {embodied_co2_kg_per_kg:.1f} kg CO2e/kg (>= 12.0), creating regulatory and Scope-3 ESG penalty risk.",
+      "mitigation": "Mandate certified secondary/recycled feedstock content and renewable-powered smelting in supplier specs.",
+      "mitigation_cost_inr": 500.0,
+      "mitigation_p_reduction": 0.50,
+      "mitigation_join_method": "Low-carbon recycled feedstock spec"
+    },
+    {
+      "id": "thermal_distortion",
+      "name": "Thermal Distortion During Joining",
+      "condition": "density_kg_m3 < 3000 and weld_knockdown < 0.85 and material_family != 'carbon_composite'",
+      "p_k": 0.14,
+      "explanation": "Low-density metal {name} (density={density_kg_m3:.0f} kg/m^3, weld_knockdown={weld_knockdown:.2f}) is prone to thermal expansion distortion during high-heat joining, risking enclosure seal leaks.",
+      "mitigation": "Use low-heat-input friction stir welding (FSW) or cold mechanical/adhesive joining with precision clamping fixtures.",
+      "mitigation_cost_inr": 550.0,
+      "mitigation_p_reduction": 0.68,
+      "mitigation_join_method": "Friction stir welding (FSW) / cold join"
+    }
+  ]
+}

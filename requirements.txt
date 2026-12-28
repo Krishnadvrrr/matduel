@@ -1,7 +1,11 @@
-streamlit>=1.38.0
+# Full local / desktop requirements (includes Streamlit alternate UI + Windows desktop window)
+streamlit>=1.35.0
 numpy>=1.26.0
 scipy>=1.11.0
-pandas>=2.2.0
-plotly>=5.22.0
-openai>=1.35.0
+pandas>=2.1.0
+plotly>=5.20.0
 pytest>=8.0.0
+openai>=1.30.0
+fastapi>=0.110.0
+uvicorn>=0.29.0
+pywebview>=5.1.0; sys_platform == "win32"

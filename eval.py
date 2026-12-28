@@ -1,98 +1,101 @@
-"""Benchmark evaluator for MatDuel comparing single-agent vs two-agent loop.
-
-Loads 10 hand-written scenarios from ``data/benchmark_cases.csv`` (with
-documented placeholder expected materials) and prints an accuracy table.
+"""Benchmark script comparing single-agent baseline vs. two-agent MatDuel loop.
 
 Run with:
-    python3 eval.py
+    python eval.py
 """
 
 from __future__ import annotations
 
-import csv
-from pathlib import Path
-from typing import Dict, List
+import pandas as pd
 
 import config
-from core.agents import run_matduel
+from core.agents import run_battle
 from core.critic_rules import load_critic_rules
-from core.materials import get_material_by_name, load_materials
-from core.scoring import PartSpec
+from core.materials import PartSpec, load_materials
 
 
-def load_benchmark_cases(path: str | Path | None = None) -> List[Dict[str, str]]:
-    csv_path = Path(path) if path is not None else Path(config.BENCHMARK_CASES_CSV_PATH)
-    with csv_path.open("r", encoding="utf-8", newline="") as fh:
-        return list(csv.DictReader(fh))
-
-
-def run_benchmark(n_mc_runs: int = 1000, seed: int = config.DEFAULT_RANDOM_SEED) -> None:
+def run_benchmark(mc_runs: int = 1000, seed: int = config.DEFAULT_SEED) -> pd.DataFrame:
+    """Evaluate all 10 hand-written cases in data/benchmark_cases.csv."""
     materials = load_materials()
     rules = load_critic_rules()
-    cases = load_benchmark_cases()
+    cases_df = pd.read_csv(config.BENCHMARK_CSV)
 
-    single_hits = 0
-    duel_hits = 0
-
-    header = f"{'Case':<7} {'Expected':<20} {'Single-Agent':<20} {'OK':<4} {'MatDuel (2-Ag)':<20} {'OK':<4}"
-    print(header)
-    print("-" * len(header))
-
-    for row in cases:
+    rows = []
+    for row in cases_df.to_dict(orient="records"):
         spec = PartSpec(
-            part_type=row["part_type"],
-            b_m=float(row["b_m"]),
-            L_m=float(row["L_m"]),
-            stiffness_N_m=float(row["stiffness_N_m"]),
-            load_F_N=float(row["load_F_N"]),
+            part_type=str(row["part_name"]),
+            width_m=float(row["width_m"]),
+            length_m=float(row["length_m"]),
+            stiffness_n_per_m=float(row["stiffness_n_per_m"]),
+            load_n=float(row["load_n"]),
             max_mass_kg=float(row["max_mass_kg"]),
             max_cost_inr=float(row["max_cost_inr"]),
             annual_volume=int(row["annual_volume"]),
-            joined_to=row["joined_to"],
-            w_weight=float(row["w_weight"]),
-            w_cost=float(row["w_cost"]),
-            w_repair=float(row["w_repair"]),
+            joined_to=str(row["joined_to"]),
         )
-        joined_mat = get_material_by_name(materials, spec.joined_to)
-        expected = row["expected_material"].strip()
+        weights = {
+            "weight": float(row["w_weight"]),
+            "cost": float(row["w_cost"]),
+            "joining_repair": float(row["w_joining_repair"]),
+        }
+        expected = str(row["expected_material"]).strip()
 
-        out_single = run_matduel(
+        baseline = run_battle(
             materials=materials,
-            joined_to=joined_mat,
-            rules=rules,
             spec=spec,
+            rules=rules,
+            weights=weights,
             use_critic=False,
-            n_mc_runs=n_mc_runs,
+            mc_runs=mc_runs,
             seed=seed,
         )
-        out_duel = run_matduel(
+        two_agent = run_battle(
             materials=materials,
-            joined_to=joined_mat,
-            rules=rules,
             spec=spec,
+            rules=rules,
+            weights=weights,
             use_critic=True,
-            n_mc_runs=n_mc_runs,
+            mc_runs=mc_runs,
             seed=seed,
         )
+        base_pick = baseline.winner.material.name if baseline.winner else "None"
+        duel_pick = two_agent.winner.material.name if two_agent.winner else "None"
 
-        pick_single = out_single.winner.material.name if out_single.winner else "None"
-        pick_duel = out_duel.winner.material.name if out_duel.winner else "None"
-        ok_single = pick_single.lower() == expected.lower()
-        ok_duel = pick_duel.lower() == expected.lower()
-        single_hits += int(ok_single)
-        duel_hits += int(ok_duel)
-
-        print(
-            f"{row['case_id']:<7} {expected:<20} {pick_single:<20} "
-            f"{'YES' if ok_single else 'NO':<4} {pick_duel:<20} {'YES' if ok_duel else 'NO':<4}"
+        rows.append(
+            {
+                "Case": int(row["case_id"]),
+                "Part Scenario": spec.part_type,
+                "Expected (Placeholder)": expected,
+                "Single-Agent Pick": base_pick,
+                "Baseline OK": base_pick == expected,
+                "Two-Agent Pick": duel_pick,
+                "MatDuel OK": duel_pick == expected,
+                "Rounds": len(two_agent.rounds),
+                "Final Surv": round(two_agent.winner.critic.survival, 3) if two_agent.winner else 0.0,
+            }
         )
+    return pd.DataFrame(rows)
 
-    total = len(cases)
-    print("-" * len(header))
-    print(f"Single-agent baseline accuracy: {single_hits}/{total} ({single_hits / total * 100:.1f}%)")
-    print(f"Two-agent MatDuel accuracy:     {duel_hits}/{total} ({duel_hits / total * 100:.1f}%)")
-    print("NOTE: Expected answers in data/benchmark_cases.csv are documented placeholders.")
+
+def main() -> None:
+    print(f"MatDuel Benchmark Evaluation — {config.DISCLAIMER_TEXT}")
+    print("NOTE: Expected materials in data/benchmark_cases.csv are PLACEHOLDER labels.\n")
+
+    results = run_benchmark()
+    print(results.to_string(index=False))
+
+    total = len(results)
+    base_hits = int(results["Baseline OK"].sum())
+    duel_hits = int(results["MatDuel OK"].sum())
+    print("\n--- Accuracy Summary ---")
+    summary = pd.DataFrame(
+        [
+            {"Method": "Single-Agent Baseline (No Critic)", "Matches": f"{base_hits}/{total}", "Accuracy (%)": round(100.0 * base_hits / total, 1)},
+            {"Method": "Two-Agent MatDuel (Proposer vs Critic)", "Matches": f"{duel_hits}/{total}", "Accuracy (%)": round(100.0 * duel_hits / total, 1)},
+        ]
+    )
+    print(summary.to_string(index=False))
 
 
 if __name__ == "__main__":
-    run_benchmark()
+    main()

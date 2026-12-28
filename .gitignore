@@ -1,10 +1,17 @@
-node_modules/
-build/
-dist/
-coverage/
-.DS_Store
-*.log
-.env*
-!.env.example
-.data/
+# Secrets & local environment (NEVER commit real API keys)
+.env
+.env.local
 
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Temporary clone / build artifacts
+matduel-aistudio/
+frontend_stitch/
+dist/
+build/
+*.spec
