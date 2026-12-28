@@ -523,7 +523,7 @@ button {
 .workspace-grid {
   flex: 1;
   display: grid;
-  grid-template-columns: 316px minmax(0, 1fr) 310px;
+  grid-template-columns: 390px minmax(0, 1fr) 250px;
   min-height: 0;
   height: 100%;
   overflow: hidden;
@@ -597,7 +597,7 @@ button {
 
 .accordion summary {
   list-style: none;
-  padding: 9px 12px;
+  padding: 6px 10px;
   font-size: 12px;
   font-weight: 600;
   color: var(--on-surface);
@@ -613,11 +613,11 @@ button {
 }
 
 .accordion-body {
-  padding: 10px 12px 12px;
+  padding: 8px 10px 10px;
   border-top: 1px solid var(--border);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .field-grid-2 {
@@ -809,13 +809,13 @@ input[type="range"] {
 }
 
 .cand-card {
-  padding: 9px 10px;
+  padding: 7px 8px;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: var(--surface);
   display: flex;
   align-items: flex-start;
-  gap: 8px;
+  gap: 7px;
   cursor: pointer;
   flex-shrink: 0;
   transition: border-color 120ms ease, background 120ms ease;
@@ -1259,7 +1259,7 @@ tr:hover td {
 
 @media (max-width: 1180px) {
   .workspace-grid {
-    grid-template-columns: 270px minmax(0, 1fr) 260px;
+    grid-template-columns: 350px minmax(0, 1fr) 230px;
   }
   .kpi-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
