@@ -4,7 +4,48 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Material Selection — MatDuel</title>
-  <link rel="stylesheet" href="/static/styles.css?v=3" />
+  <link rel="stylesheet" href="/static/styles.css?v=4" />
+  <style>
+    /* Critical layout overrides — guarantees Design parameters never collapses or clips */
+    .app-shell, .main-col { height: 100vh !important; overflow: hidden !important; }
+    #view-material-selection.active { overflow: hidden !important; min-height: 0 !important; flex: 1 !important; }
+    .workspace-grid {
+      display: grid !important;
+      grid-template-columns: 400px minmax(0, 1fr) 250px !important;
+      height: 100% !important;
+      min-height: 0 !important;
+      overflow: hidden !important;
+    }
+    .panel-left, .panel-right {
+      display: block !important;
+      height: 100% !important;
+      min-height: 0 !important;
+      overflow-y: scroll !important;
+      overflow-x: hidden !important;
+      padding: 12px 14px 40px !important;
+    }
+    .panel-left > *, .panel-right > * { margin-bottom: 8px !important; }
+    .panel-center { min-width: 0 !important; min-height: 0 !important; height: 100% !important; overflow-y: auto !important; padding: 12px 14px !important; }
+    .accordion {
+      display: block !important;
+      height: auto !important;
+      max-height: none !important;
+      min-height: 0 !important;
+      flex: 0 0 auto !important;
+      overflow: visible !important;
+    }
+    .accordion > summary { padding: 6px 10px !important; font-size: 12px !important; }
+    .accordion > .accordion-body { display: block !important; height: auto !important; overflow: visible !important; padding: 8px 10px !important; }
+    .accordion > .accordion-body > * { margin-bottom: 6px !important; }
+    .accordion > .accordion-body > *:last-child { margin-bottom: 0 !important; }
+    .accordion > .accordion-body .field-grid-2 { display: grid !important; grid-template-columns: 1fr 1fr !important; gap: 6px !important; }
+    .accordion > .accordion-body .input,
+    .accordion > .accordion-body .select { padding: 4px 7px !important; font-size: 12px !important; }
+    .priorities-box { display: block !important; height: auto !important; flex: 0 0 auto !important; overflow: visible !important; padding: 10px !important; }
+    .cand-card { padding: 6px 8px !important; margin-bottom: 6px !important; flex: 0 0 auto !important; }
+    .cad-canvas-card { min-height: 280px !important; }
+    .workspace-header, .bottom-toolbar, .app-footer { flex-shrink: 0 !important; }
+  </style>
 </head>
 <body>
   <div class="app-shell">
@@ -586,6 +627,6 @@
   <!-- Toast -->
   <div class="toast" id="toast"></div>
 
-  <script src="/static/app.js?v=3"></script>
+  <script src="/static/app.js?v=4"></script>
 </body>
 </html>
