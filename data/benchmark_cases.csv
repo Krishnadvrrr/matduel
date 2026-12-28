@@ -1,0 +1,11 @@
+case_id,description,part_type,b_m,L_m,stiffness_N_m,load_F_N,max_mass_kg,max_cost_inr,annual_volume,joined_to,w_weight,w_cost,w_repair,expected_material,notes
+BC-01,EV battery tray standard joined to steel frame,battery tray,1.2,1.6,10000,900,55,45000,50000,mild steel,0.45,0.35,0.20,aluminium 5052,PLACEHOLDER - expected answer documented for benchmark demo
+BC-02,Budget EV battery tray tight cost cap,battery tray,1.2,1.6,10000,900,60,12000,120000,mild steel,0.20,0.65,0.15,mild steel,PLACEHOLDER - tight cost cap eliminates light alloys
+BC-03,High-load battery tray joined to steel frame,battery tray,1.2,1.6,12000,1450,60,40000,40000,mild steel,0.35,0.40,0.25,high-strength steel,PLACEHOLDER - high load stress favors HSS yield
+BC-04,Ultra-light aluminum chassis battery tray,battery tray,1.2,1.6,10000,900,32,45000,25000,6061-T6,0.55,0.25,0.20,6061-T6,PLACEHOLDER - matching Al frame removes galvanic & IMC penalty
+BC-05,Side door intrusion beam steel frame,door beam,0.18,1.1,25000,1800,10,12000,100000,mild steel,0.35,0.45,0.20,high-strength steel,PLACEHOLDER - narrow high-load beam favors HSS
+BC-06,Lightweight motorsport door beam,door beam,0.18,1.1,25000,1800,4.5,35000,2000,mild steel,0.75,0.10,0.15,CFRP,PLACEHOLDER - ultra-low mass target with high budget
+BC-07,Serviceable fleet bracket low cost priority,bracket,0.25,0.4,18000,650,2.5,3500,150000,mild steel,0.15,0.50,0.35,mild steel,PLACEHOLDER - high volume repair-first favors mild steel
+BC-08,Corrosion-matched marine EV battery tray Al frame,battery tray,1.2,1.6,10000,900,30,45000,30000,aluminium 5052,0.45,0.30,0.25,aluminium 5052,PLACEHOLDER - Al 5052 joined to itself eliminates galvanic risk
+BC-09,High stiffness-to-weight magnesium-compatible housing,battery tray,1.0,1.2,12000,700,18,40000,10000,magnesium AZ31,0.70,0.15,0.15,magnesium AZ31,PLACEHOLDER - matched Mg frame removes galvanic penalty
+BC-10,Balanced mid-volume EV bracket aluminum frame,bracket,0.30,0.5,15000,750,3.0,6000,40000,6061-T6,0.50,0.25,0.25,6061-T6,PLACEHOLDER - balanced Al bracket joined to 6061-T6

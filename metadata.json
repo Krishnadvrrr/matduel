@@ -1,0 +1,6 @@
+{
+  "name": "MatDuel",
+  "description": "Two-agent adversarial material and joining simulation for automotive parts (pre-screening decision support).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,74 @@
+[
+  {
+    "id": "brittle_intermetallic_joint",
+    "title": "Brittle Intermetallic Joint",
+    "condition": "is_aluminum and joined_is_steel",
+    "p_k": 0.24,
+    "explanation": "Direct fusion welding of aluminium to steel produces hard, brittle Fe-Al intermetallic layers (FeAl3, Fe2Al5) that drastically reduce peel and fatigue life.",
+    "mitigation": "Switch from fusion welding to adhesive bonding combined with self-piercing rivets (SPR) or friction stir / bimetallic transition strips.",
+    "mitigation_cost_inr": 2600,
+    "mitigation_p_factor": 0.20,
+    "mitigation_name": "SPR + structural adhesive hybrid joint",
+    "source_note": "PLACEHOLDER - replace with cited value"
+  },
+  {
+    "id": "high_repair_cost",
+    "title": "High Field Repair Cost",
+    "condition": "repair_cost_factor >= 2.2",
+    "p_k": 0.18,
+    "explanation": "Post-crash or field servicing requires specialized tooling, bonding fixtures, or full module replacement (repair_cost_factor >= 2.2).",
+    "mitigation": "Introduce bolted replaceable perimeter flanges and modular crash-zone sub-assemblies to lower depot repair cost.",
+    "mitigation_cost_inr": 1900,
+    "mitigation_p_factor": 0.35,
+    "mitigation_name": "Modular bolted service flange design",
+    "source_note": "PLACEHOLDER - replace with cited value"
+  },
+  {
+    "id": "supply_price_volatility",
+    "title": "Supply & Price Volatility",
+    "condition": "price_inr_per_kg >= 500",
+    "p_k": 0.15,
+    "explanation": "Raw material unit price exceeds INR 500/kg, exposing high-volume automotive production to feedstock volatility and constrained regional supply.",
+    "mitigation": "Lock in dual-source rolling contracts and incorporate closed-loop scrap return to hedge material price swings.",
+    "mitigation_cost_inr": 1100,
+    "mitigation_p_factor": 0.45,
+    "mitigation_name": "Dual-source contract & closed-loop scrap rebate",
+    "source_note": "PLACEHOLDER - replace with cited value"
+  },
+  {
+    "id": "high_carbon_footprint",
+    "title": "High Embodied Carbon Footprint",
+    "condition": "density_kg_m3 < 5000 and price_inr_per_kg >= 250",
+    "p_k": 0.12,
+    "explanation": "Primary refining energy for lightweight high-cost alloys or composites creates elevated cradle-to-gate CO2e unless secondary content is specified.",
+    "mitigation": "Specify high-recycled-content secondary ingot or renewable-power feedstock certification with supplier EPDs.",
+    "mitigation_cost_inr": 950,
+    "mitigation_p_factor": 0.35,
+    "mitigation_name": "Secondary recycled feedstock specification",
+    "source_note": "PLACEHOLDER - replace with cited value"
+  },
+  {
+    "id": "low_weldability",
+    "title": "Low Weldability & HAZ Softening",
+    "condition": "weld_knockdown <= 0.72",
+    "p_k": 0.19,
+    "explanation": "Severe heat-affected zone (HAZ) softening or weld cracking risk lowers effective joint yield strength to <= 72% of parent material.",
+    "mitigation": "Use cold-joining (adhesive + mechanical fasteners) or friction stir welding (FSW) to minimize heat input and recover joint strength.",
+    "mitigation_cost_inr": 1750,
+    "mitigation_p_factor": 0.25,
+    "mitigation_name": "Cold-joining / low-heat FSW process",
+    "source_note": "PLACEHOLDER - replace with cited value"
+  },
+  {
+    "id": "thermal_distortion",
+    "title": "Thermal Expansion Mismatch",
+    "condition": "is_light_alloy and joined_is_steel",
+    "p_k": 0.14,
+    "explanation": "Large CTE mismatch between light alloy (~23e-6 /K for Al, ~26e-6 /K for Mg) and steel frame (~12e-6 /K) causes e-coat oven distortion and cyclic shear stress.",
+    "mitigation": "Apply flexible structural adhesive bondlines with slotted compliance holes to absorb differential thermal expansion during paint bake.",
+    "mitigation_cost_inr": 1200,
+    "mitigation_p_factor": 0.25,
+    "mitigation_name": "Compliant flexible adhesive + slotted mounts",
+    "source_note": "PLACEHOLDER - replace with cited value"
+  }
+]
