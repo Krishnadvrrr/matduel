@@ -1,0 +1,9 @@
+name,density_kg_m3,E_GPa,yield_MPa,yield_cov,price_inr_per_kg,scrap_fraction,weld_knockdown,weld_cov,galvanic_potential_V,repair_cost_factor,p_damage,source_note
+Mild Steel,7850,205,250,0.08,72,0.10,0.85,0.06,-0.62,1.0,0.06,PLACEHOLDER - replace with cited value
+High-Strength Steel,7850,205,550,0.09,95,0.12,0.80,0.08,-0.60,1.2,0.06,PLACEHOLDER - replace with cited value
+Aluminium 5052,2680,70,193,0.06,265,0.12,0.80,0.07,-0.78,1.5,0.07,PLACEHOLDER - replace with cited value
+Aluminium 6061-T6,2700,69,276,0.06,280,0.15,0.66,0.09,-0.76,1.6,0.08,PLACEHOLDER - replace with cited value
+Aluminium 7075-T6,2810,71.7,503,0.07,480,0.18,0.45,0.12,-0.74,2.4,0.10,PLACEHOLDER - replace with cited value
+Magnesium AZ31,1770,45,200,0.09,420,0.20,0.70,0.11,-1.50,2.6,0.12,PLACEHOLDER - replace with cited value
+Titanium Ti-6Al-4V,4430,114,880,0.06,3800,0.22,0.85,0.08,-0.15,3.5,0.05,PLACEHOLDER - replace with cited value
+CFRP,1550,70,500,0.12,2200,0.25,0.75,0.14,0.10,4.0,0.11,PLACEHOLDER - replace with cited value

@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Material Selection — MatDuel</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Persistent Left Sidebar (232px) -->
+    <aside class="sidebar" id="sidebar">
+      <div>
+        <div class="sidebar-top">
+          <div class="brand-row" data-nav="material-selection">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <rect x="2" y="3" width="9" height="18" rx="1.5" stroke="#2357D9" stroke-width="1.75"></rect>
+              <rect x="13" y="3" width="9" height="18" rx="1.5" stroke="currentColor" stroke-width="1.75"></rect>
+              <path d="M8 9H16M8 15H16" stroke="#2357D9" stroke-width="1.75" stroke-linecap="square"></path>
+            </svg>
+            <span class="brand-name hide-collapsed">MatDuel</span>
+          </div>
+          <button type="button" class="workspace-switcher hide-collapsed" id="btn-cycle-preset" title="Switch automotive part preset">
+            <div style="min-width:0">
+              <div class="ws-title">Bharat EV Powertrain</div>
+              <div class="ws-sub">Plant 04 · Pune</div>
+            </div>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M7 15l5 5 5-5M7 9l5-5 5 5"></path>
+            </svg>
+          </button>
+        </div>
+
+        <nav class="sidebar-nav" aria-label="Primary navigation">
+          <div>
+            <div class="nav-group-label hide-collapsed">Workspace</div>
+            <ul class="nav-list">
+              <li>
+                <button type="button" class="nav-btn" data-nav="overview">
+                  <span class="nav-btn-left">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                    <span class="hide-collapsed">Overview</span>
+                  </span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="nav-btn" data-nav="projects">
+                  <span class="nav-btn-left">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+                    <span class="hide-collapsed">Projects</span>
+                  </span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="nav-btn" data-nav="history">
+                  <span class="nav-btn-left">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 3"/></svg>
+                    <span class="hide-collapsed">Analysis history</span>
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <div class="nav-group-label hide-collapsed">Engineering</div>
+            <ul class="nav-list">
+              <li>
+                <button type="button" class="nav-btn active" data-nav="material-selection">
+                  <span class="nav-btn-left">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+                    <span class="hide-collapsed">Material selection</span>
+                  </span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="nav-btn" data-nav="agent-debate">
+                  <span class="nav-btn-left">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                    <span class="hide-collapsed">Agent debate</span>
+                  </span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="nav-btn" data-nav="charts">
+                  <span class="nav-btn-left">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M3 3v18h18"/><rect x="7" y="12" width="3" height="6"/><rect x="12" y="8" width="3" height="10"/><rect x="17" y="5" width="3" height="13"/></svg>
+                    <span class="hide-collapsed">Trade-off charts</span>
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <div class="nav-group-label hide-collapsed">Governance</div>
+            <ul class="nav-list">
+              <li>
+                <button type="button" class="nav-btn" data-nav="verification">
+                  <span class="nav-btn-left">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+                    <span class="hide-collapsed">Human verification</span>
+                  </span>
+                  <span class="nav-badge hide-collapsed" id="badge-verify-count">8</span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="nav-btn" data-nav="reports">
+                  <span class="nav-btn-left">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+                    <span class="hide-collapsed">Reports</span>
+                  </span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="nav-btn" data-nav="database">
+                  <span class="nav-btn-left">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+                    <span class="hide-collapsed">Material database</span>
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <div class="nav-group-label hide-collapsed">System</div>
+            <ul class="nav-list">
+              <li>
+                <button type="button" class="nav-btn" data-nav="ai-usage">
+                  <span class="nav-btn-left">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><line x1="9" y1="1" x2="9" y2="4"/><line x1="15" y1="1" x2="15" y2="4"/><line x1="9" y1="20" x2="9" y2="23"/><line x1="15" y1="20" x2="15" y2="23"/></svg>
+                    <span class="hide-collapsed">AI usage</span>
+                  </span>
+                </button>
+              </li>
+              <li>
+                <button type="button" class="nav-btn" data-nav="settings">
+                  <span class="nav-btn-left">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+                    <span class="hide-collapsed">Settings</span>
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </nav>
+      </div>
+
+      <div class="sidebar-footer">
+        <div class="profile-row">
+          <div class="hide-collapsed" style="min-width:0">
+            <div class="profile-name">MatDuel Engineer</div>
+            <div class="profile-org">Automotive Pre-Screen</div>
+          </div>
+          <button type="button" class="icon-btn" id="btn-theme" title="Toggle light / dark theme" aria-label="Toggle dark theme">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/></svg>
+          </button>
+        </div>
+        <div class="footer-links hide-collapsed">
+          <button type="button" class="link-subtle" data-nav="settings">Workspace preferences</button>
+          <button type="button" class="icon-btn" id="btn-collapse" title="Collapse sidebar" aria-label="Collapse sidebar">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Column -->
+    <div class="main-col">
+      <!-- Top Navigation Bar -->
+      <header class="topbar">
+        <div class="breadcrumb" id="breadcrumb">
+          <span>Engineering</span>
+          <span>›</span>
+          <span class="current" id="crumb-page">Material selection</span>
+          <span>›</span>
+          <span class="mono" id="crumb-id">MAT-0241</span>
+        </div>
+        <div class="topbar-right">
+          <div class="search-wrap">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="search" id="global-search" class="search-input" placeholder="Search materials..." />
+            <span class="kbd">⌘K</span>
+          </div>
+          <button type="button" class="icon-btn" data-nav="verification" title="Placeholder verification items">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="btn-help" title="About MatDuel math pipeline">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          </button>
+          <button type="button" class="avatar-btn" data-nav="settings" title="Settings">MD</button>
+        </div>
+      </header>
+
+      <!-- Workspace Header Bar -->
+      <div class="workspace-header">
+        <div>
+          <h1 class="page-title" id="header-title">Material selection</h1>
+          <div class="page-meta">
+            <span id="header-project">Project: EV-2026-B4 Battery Pack</span>
+            <span>·</span>
+            <span>ID: MAT-0241</span>
+            <span>·</span>
+            <span class="chip chip-primary" id="draft-status">Draft saved</span>
+            <span class="chip chip-warning">Pre-screening only · Not safety certification</span>
+          </div>
+        </div>
+        <div class="header-actions">
+          <button type="button" class="btn" id="btn-import">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6M9 15l3-3 3 3"/></svg>
+            <span>Import parameters</span>
+          </button>
+          <input type="file" id="import-file" accept=".json" hidden />
+          <button type="button" class="btn" id="btn-save-draft">Save draft</button>
+          <button type="button" class="btn btn-primary" id="btn-run-top">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>
+            <span>Run analysis</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ================================================================
+           VIEW 1: Material Selection (3-Region Engineering Workspace)
+           ================================================================ -->
+      <section class="view active" id="view-material-selection">
+        <div class="workspace-grid">
+          <!-- LEFT: Design Parameters -->
+          <aside class="panel-left" aria-label="Design parameters">
+            <div class="panel-head">
+              <h2 class="panel-title">Design parameters</h2>
+              <span class="mono" style="font-size:11px;color:var(--on-surface-2)">SI · INR</span>
+            </div>
+
+            <details open class="accordion">
+              <summary>Component information <span>▾</span></summary>
+              <div class="accordion-body">
+                <label class="field">
+                  <span class="field-label">Part type preset</span>
+                  <select id="inp-part-type" class="select"></select>
+                </label>
+                <label class="field">
+                  <span class="field-label">Component name</span>
+                  <input id="inp-component-name" class="input" type="text" value="EV battery tray" />
+                </label>
+                <label class="field">
+                  <span class="field-label">Joined-to material</span>
+                  <select id="inp-joined-to" class="select"></select>
+                </label>
+              </div>
+            </details>
+
+            <details open class="accordion">
+              <summary>Geometry <span>▾</span></summary>
+              <div class="accordion-body">
+                <div class="field-grid-2">
+                  <label class="field">
+                    <span class="field-label">Length L (mm)</span>
+                    <input id="inp-length-mm" class="input mono" type="number" step="10" min="50" max="5000" value="1600" />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Width b (mm)</span>
+                    <input id="inp-width-mm" class="input mono" type="number" step="10" min="20" max="5000" value="1200" />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Stiffness S (N/m)</span>
+                    <input id="inp-stiffness" class="input mono" type="number" step="1000" min="100" max="1000000" value="20000" />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Est. t (Al 6061, mm)</span>
+                    <input id="inp-thickness-preview" class="input mono" type="text" readonly value="—" />
+                  </label>
+                </div>
+              </div>
+            </details>
+
+            <details open class="accordion">
+              <summary>Mechanical requirements <span>▾</span></summary>
+              <div class="accordion-body">
+                <div class="field-grid-2">
+                  <label class="field">
+                    <span class="field-label">Applied load F (N)</span>
+                    <input id="inp-load-n" class="input mono" type="number" step="100" min="0" max="200000" value="2500" />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Load COV (Normal)</span>
+                    <input class="input mono" type="text" readonly value="0.15" />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Annual volume</span>
+                    <input id="inp-volume" class="input mono" type="number" step="5000" min="100" max="2000000" value="100000" />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Deflection δ (mm)</span>
+                    <input id="inp-deflection-preview" class="input mono" type="text" readonly value="—" />
+                  </label>
+                </div>
+              </div>
+            </details>
+
+            <details class="accordion">
+              <summary>
+                <span>Thermal &amp; galvanic</span>
+                <span class="mono" style="font-size:11px;color:var(--on-surface-2)" id="summary-galvanic">a=10 · dE₀=0.50V</span>
+              </summary>
+              <div class="accordion-body">
+                <div class="field-grid-2">
+                  <label class="field">
+                    <span class="field-label">Galvanic slope a</span>
+                    <input id="inp-gal-a" class="input mono" type="number" step="0.5" min="1" max="50" value="10" />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Midpoint dE₀ (V)</span>
+                    <input id="inp-gal-de0" class="input mono" type="number" step="0.05" min="0.05" max="2.5" value="0.50" />
+                  </label>
+                </div>
+              </div>
+            </details>
+
+            <details class="accordion">
+              <summary>
+                <span>Economic &amp; limits</span>
+                <span class="mono" style="font-size:11px;color:var(--on-surface-2)" id="summary-limits">≤ 55 kg · ₹25.0k</span>
+              </summary>
+              <div class="accordion-body">
+                <div class="field-grid-2">
+                  <label class="field">
+                    <span class="field-label">Max mass (kg)</span>
+                    <input id="inp-max-mass" class="input mono" type="number" step="1" min="0.1" max="500" value="55" />
+                  </label>
+                  <label class="field">
+                    <span class="field-label">Max cost (INR)</span>
+                    <input id="inp-max-cost" class="input mono" type="number" step="500" min="100" max="500000" value="25000" />
+                  </label>
+                </div>
+              </div>
+            </details>
+
+            <div class="priorities-box">
+              <div class="panel-head">
+                <span style="font-size:12px;font-weight:600">Decision priorities</span>
+                <span class="chip chip-success mono">Sum: 100%</span>
+              </div>
+              <div class="slider-row">
+                <div class="slider-head"><span>Weight reduction</span><span class="mono" id="lbl-w-weight">45%</span></div>
+                <input id="slider-w-weight" type="range" min="0" max="100" value="45" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-head"><span>Cost (INR)</span><span class="mono" id="lbl-w-cost">35%</span></div>
+                <input id="slider-w-cost" type="range" min="0" max="100" value="35" />
+              </div>
+              <div class="slider-row">
+                <div class="slider-head"><span>Joining &amp; repair</span><span class="mono" id="lbl-w-jr">20%</span></div>
+                <input id="slider-w-jr" type="range" min="0" max="100" value="20" />
+              </div>
+            </div>
+          </aside>
+
+          <!-- CENTER: Technical CAD Viewport -->
+          <main class="panel-center" aria-label="Component viewport">
+            <div class="viewport-bar">
+              <div class="seg-group" id="cad-view-tabs">
+                <button type="button" class="seg-btn active" data-cad-view="isometric">Isometric</button>
+                <button type="button" class="seg-btn" data-cad-view="top">Top</button>
+                <button type="button" class="seg-btn" data-cad-view="front">Front</button>
+                <button type="button" class="seg-btn" data-cad-view="section">Section</button>
+              </div>
+              <div class="seg-group">
+                <button type="button" class="icon-btn" id="cad-rotate" title="Rotate drawing">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg>
+                </button>
+                <button type="button" class="icon-btn" id="cad-zoom-in" title="Zoom in">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>
+                </button>
+                <button type="button" class="icon-btn" id="cad-reset" title="Reset view">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/><circle cx="12" cy="12" r="2"/></svg>
+                </button>
+              </div>
+            </div>
+
+            <div class="cad-canvas-card">
+              <div class="cad-meta-row">
+                <span id="cad-file-label">EV_BATTERY_TRAY_REV4.STEP · Geometry Mode</span>
+                <span id="cad-scale-label">Scale 1:12 · mm</span>
+              </div>
+
+              <div class="cad-stage">
+                <div class="cad-svg-wrap" id="cad-svg-wrap"></div>
+              </div>
+
+              <div id="cad-field-metrics" class="cad-field-banner" style="display:none"></div>
+
+              <div class="cad-bottom-bar">
+                <div class="seg-group" id="cad-mode-tabs">
+                  <button type="button" class="seg-btn solid-active" data-cad-mode="geometry">Geometry</button>
+                  <button type="button" class="seg-btn" data-cad-mode="material">Material</button>
+                  <button type="button" class="seg-btn" data-cad-mode="stress">Stress</button>
+                  <button type="button" class="seg-btn" data-cad-mode="deformation">Deformation</button>
+                  <button type="button" class="seg-btn" data-cad-mode="risk">Risk</button>
+                </div>
+                <span class="cad-status-note" id="cad-status-note">Run simulation to populate stress &amp; risk fields</span>
+              </div>
+            </div>
+          </main>
+
+          <!-- RIGHT: Material Candidates -->
+          <aside class="panel-right" aria-label="Material candidates">
+            <div class="panel-head">
+              <h2 class="panel-title">Material candidates</h2>
+              <button type="button" class="link-subtle" id="btn-open-custom" style="color:var(--primary);font-weight:600">+ Custom</button>
+            </div>
+            <input id="cand-filter" class="input" type="search" placeholder="Filter alloys or composites..." />
+            <div class="cand-list" id="cand-list"></div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 2: Agent Debate (Proposer vs Critic Split-Screen Battle)
+           ================================================================ -->
+      <section class="view" id="view-agent-debate">
+        <div class="page-content" id="debate-content">
+          <div class="empty-state">
+            Run a simulation to inspect the Proposer vs. Critic adversarial rounds, live score bars, and final ranked shortlist.
+            <div style="margin-top:12px">
+              <button type="button" class="btn btn-primary" onclick="triggerSimulation()">Run simulation now</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 3: Trade-Off Charts (Offline SVG Analytics)
+           ================================================================ -->
+      <section class="view" id="view-charts">
+        <div class="page-content" id="charts-content">
+          <div class="empty-state">Run a simulation to render the Pareto front, P(best) confidence chart, and Monte Carlo strength vs. load histogram.</div>
+        </div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 4: Overview
+           ================================================================ -->
+      <section class="view" id="view-overview">
+        <div class="page-content" id="overview-content"></div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 5: Projects (Presets)
+           ================================================================ -->
+      <section class="view" id="view-projects">
+        <div class="page-content" id="projects-content"></div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 6: Analysis History
+           ================================================================ -->
+      <section class="view" id="view-history">
+        <div class="page-content" id="history-content"></div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 7: Human Verification
+           ================================================================ -->
+      <section class="view" id="view-verification">
+        <div class="page-content" id="verification-content"></div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 8: Reports & Why Not the Others
+           ================================================================ -->
+      <section class="view" id="view-reports">
+        <div class="page-content" id="reports-content"></div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 9: Material Database & Critic Rules
+           ================================================================ -->
+      <section class="view" id="view-database">
+        <div class="page-content" id="database-content"></div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 10: AI Usage
+           ================================================================ -->
+      <section class="view" id="view-ai-usage">
+        <div class="page-content" id="ai-usage-content"></div>
+      </section>
+
+      <!-- ================================================================
+           VIEW 11: Settings
+           ================================================================ -->
+      <section class="view" id="view-settings">
+        <div class="page-content" id="settings-content"></div>
+      </section>
+
+      <!-- Bottom Simulation Toolbar -->
+      <div class="bottom-toolbar">
+        <div class="toolbar-group">
+          <label class="toolbar-label">
+            <span>Simulation:</span>
+            <select id="inp-sim-mode" class="select" style="width:auto">
+              <option value="mc-form">Monte Carlo + Cornell FORM</option>
+              <option value="baseline">Deterministic Baseline (No Critic)</option>
+            </select>
+          </label>
+          <label class="toolbar-label">
+            <span>Runs:</span>
+            <input id="inp-mc-runs" class="input mono" type="number" min="500" max="50000" step="1000" value="10000" style="width:94px" />
+          </label>
+          <label class="toolbar-check">
+            <input id="chk-use-critic" type="checkbox" checked />
+            <span>Proposer &amp; Critic agents</span>
+          </label>
+          <label class="toolbar-check">
+            <input id="chk-compare-baseline" type="checkbox" checked />
+            <span>Single-agent baseline</span>
+          </label>
+        </div>
+        <div class="toolbar-group">
+          <span class="mono" style="font-size:11.5px;color:var(--on-surface-2)" id="toolbar-mode-info">Offline rule-based · Seed 42</span>
+          <button type="button" class="btn btn-primary" id="btn-run-bottom" style="padding:8px 16px">Run simulation</button>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <footer class="app-footer">
+        <span id="footer-disclaimer">Pre-screening decision support. Not a safety certification.</span>
+        <span class="mono" id="footer-selected-count">8 candidates selected</span>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Custom Material Modal -->
+  <div class="modal-backdrop" id="custom-modal">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="custom-modal-title">
+      <div class="modal-head">
+        <h3 id="custom-modal-title" style="margin:0;font-size:16px">Add custom material candidate</h3>
+        <button type="button" class="icon-btn" id="btn-close-custom" aria-label="Close">✕</button>
+      </div>
+      <div class="field-grid-2">
+        <label class="field" style="grid-column:1 / -1">
+          <span class="field-label">Material name</span>
+          <input id="cm-name" class="input" type="text" placeholder="e.g., Aluminium 6082-T6" />
+        </label>
+        <label class="field">
+          <span class="field-label">Density (kg/m³)</span>
+          <input id="cm-density" class="input mono" type="number" value="2700" />
+        </label>
+        <label class="field">
+          <span class="field-label">Young's modulus E (GPa)</span>
+          <input id="cm-e" class="input mono" type="number" step="0.5" value="70" />
+        </label>
+        <label class="field">
+          <span class="field-label">Yield strength (MPa)</span>
+          <input id="cm-yield" class="input mono" type="number" value="260" />
+        </label>
+        <label class="field">
+          <span class="field-label">Price (INR/kg)</span>
+          <input id="cm-price" class="input mono" type="number" value="295" />
+        </label>
+        <label class="field">
+          <span class="field-label">Weld knockdown (0–1]</span>
+          <input id="cm-wk" class="input mono" type="number" step="0.05" min="0.1" max="1" value="0.72" />
+        </label>
+        <label class="field">
+          <span class="field-label">Galvanic potential (V)</span>
+          <input id="cm-gal" class="input mono" type="number" step="0.05" value="-0.75" />
+        </label>
+        <label class="field">
+          <span class="field-label">Repair cost factor</span>
+          <input id="cm-repair" class="input mono" type="number" step="0.1" value="1.5" />
+        </label>
+        <label class="field">
+          <span class="field-label">Damage prob (p_damage)</span>
+          <input id="cm-pdmg" class="input mono" type="number" step="0.01" min="0" max="1" value="0.07" />
+        </label>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+        <button type="button" class="btn" id="btn-cancel-custom">Cancel</button>
+        <button type="button" class="btn btn-primary" id="btn-save-custom">Add candidate</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

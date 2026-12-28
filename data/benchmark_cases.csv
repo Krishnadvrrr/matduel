@@ -1,0 +1,11 @@
+case_id,part_name,width_m,length_m,stiffness_n_per_m,load_n,max_mass_kg,max_cost_inr,annual_volume,joined_to,w_weight,w_cost,w_joining_repair,expected_material,notes
+1,EV Battery Tray (Default Steel Frame),1.20,1.60,20000,2500,55.0,25000,100000,Mild Steel,0.45,0.35,0.20,Aluminium 5052,PLACEHOLDER - Al 5052 balances mass/cost/weldability better than Mg AZ31 once galvanic corrosion is critiqued
+2,EV Battery Tray (Ultra-Light Mg OK),1.20,1.60,20000,2000,30.0,25000,100000,Magnesium AZ31,0.70,0.15,0.15,Magnesium AZ31,PLACEHOLDER - Tight 30 kg cap joined to Mg eliminates galvanic risk
+3,EV Battery Tray (Cost Priority High Cap),1.20,1.60,20000,2000,80.0,25000,150000,Mild Steel,0.15,0.70,0.15,Mild Steel,PLACEHOLDER - With generous 80 kg mass cap and cost priority steel dominates
+4,EV Battery Tray (High Load Steel),1.20,1.60,20000,4500,80.0,25000,120000,Mild Steel,0.25,0.50,0.25,High-Strength Steel,PLACEHOLDER - Higher bending stress pushes Mild Steel reliability down so HSS wins
+5,Side Door Beam (Balanced Steel),0.14,1.10,80000,6000,6.0,6000,250000,Mild Steel,0.45,0.35,0.20,High-Strength Steel,PLACEHOLDER - Compact beam fits 6 kg cap in HSS at low cost and high strength
+6,Side Door Beam (Strict Mass),0.14,1.10,80000,4000,3.5,8000,200000,Aluminium 6061-T6,0.60,0.20,0.20,Aluminium 5052,PLACEHOLDER - 3.5 kg cap removes steel; Al-to-Al avoids intermetallic flaw
+7,Inverter Bracket (Low Cost),0.22,0.32,150000,3500,2.5,4500,200000,Mild Steel,0.20,0.60,0.20,Mild Steel,PLACEHOLDER - Stiff compact bracket at high volume favors mild steel
+8,Inverter Bracket (High Load),0.22,0.32,150000,9000,3.0,5500,200000,Mild Steel,0.35,0.40,0.25,High-Strength Steel,PLACEHOLDER - High applied load demands HSS yield strength
+9,EV Battery Tray (Al Frame Light),1.20,1.60,22000,2200,45.0,26000,80000,Aluminium 6061-T6,0.50,0.30,0.20,Aluminium 5052,PLACEHOLDER - Al-to-Al removes intermetallic risk; Al 5052 leads on cost/weldability
+10,EV Battery Tray (Heavy Crash Load Al),1.20,1.60,20000,6000,45.0,28000,60000,Aluminium 6061-T6,0.45,0.30,0.25,Aluminium 6061-T6,PLACEHOLDER - Higher bending stress favors 6061-T6 yield strength over 5052
