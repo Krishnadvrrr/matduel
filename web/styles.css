@@ -410,6 +410,7 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .page-title {
@@ -508,7 +509,12 @@ button {
 .view.active {
   display: flex;
   flex-direction: column;
+  min-height: 0;
   overflow-y: auto;
+}
+
+#view-material-selection.active {
+  overflow: hidden;
 }
 
 /* --------------------------------------------------------------------------
@@ -517,37 +523,48 @@ button {
 .workspace-grid {
   flex: 1;
   display: grid;
-  grid-template-columns: 310px minmax(0, 1fr) 310px;
+  grid-template-columns: 316px minmax(0, 1fr) 310px;
   min-height: 0;
+  height: 100%;
+  overflow: hidden;
 }
 
 .panel-left {
   background: var(--surface);
   border-right: 1px solid var(--border);
-  padding: 16px;
+  padding: 14px 14px 20px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-height: 0;
+  height: 100%;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .panel-center {
   background: var(--bg);
-  padding: 16px;
+  padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow-y: auto;
 }
 
 .panel-right {
   background: var(--surface);
   border-left: 1px solid var(--border);
-  padding: 16px;
+  padding: 14px 14px 20px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-height: 0;
+  height: 100%;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .panel-head {
@@ -555,6 +572,7 @@ button {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .panel-title {
@@ -568,7 +586,7 @@ button {
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--bg);
-  overflow: hidden;
+  flex-shrink: 0;
 }
 
 .accordion summary {
@@ -642,6 +660,7 @@ button {
   flex-direction: column;
   gap: 8px;
   background: var(--surface);
+  flex-shrink: 0;
 }
 
 .slider-row {
@@ -780,6 +799,7 @@ input[type="range"] {
   display: flex;
   flex-direction: column;
   gap: 7px;
+  flex-shrink: 0;
 }
 
 .cand-card {
@@ -791,6 +811,7 @@ input[type="range"] {
   align-items: flex-start;
   gap: 8px;
   cursor: pointer;
+  flex-shrink: 0;
   transition: border-color 120ms ease, background 120ms ease;
 }
 
@@ -849,6 +870,7 @@ input[type="range"] {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  flex-shrink: 0;
 }
 
 .toolbar-group {
@@ -890,6 +912,7 @@ input[type="range"] {
   justify-content: space-between;
   font-size: 11.5px;
   color: var(--on-surface-2);
+  flex-shrink: 0;
 }
 
 /* --------------------------------------------------------------------------
@@ -1240,11 +1263,40 @@ tr:hover td {
   }
 }
 
+.panel-right > .input {
+  flex-shrink: 0;
+}
+
+/* Nice slim scrollbars for side panels */
+.panel-left::-webkit-scrollbar,
+.panel-right::-webkit-scrollbar,
+.panel-center::-webkit-scrollbar {
+  width: 6px;
+}
+
+.panel-left::-webkit-scrollbar-thumb,
+.panel-right::-webkit-scrollbar-thumb,
+.panel-center::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+}
+
 @media (max-width: 920px) {
+  .app-shell, .main-col {
+    height: auto;
+    overflow: visible;
+  }
+  #view-material-selection.active {
+    overflow: visible;
+  }
   .workspace-grid {
     grid-template-columns: 1fr;
+    height: auto;
+    overflow: visible;
   }
-  .panel-left, .panel-right {
+  .panel-left, .panel-right, .panel-center {
+    height: auto;
+    overflow: visible;
     border: 0;
     border-bottom: 1px solid var(--border);
   }
