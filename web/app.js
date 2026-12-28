@@ -659,108 +659,187 @@ function renderDebate(data) {
   `;
 }
 
-// Crisp Offline SVG Charts
-function buildParetoSvg(evals, spec) {
-  const W = 540, H = 310, pad = { l: 58, r: 22, t: 24, b: 44 };
-  const innerW = W - pad.l - pad.r, innerH = H - pad.t - pad.b;
-  const maxM = Math.max(...evals.map((e) => e.mass_kg), spec.max_mass_kg) * 1.12;
-  const maxC = Math.max(...evals.map((e) => e.cost.total_inr), spec.max_cost_inr) * 1.12;
-  const sx = (m) => pad.l + (m / maxM) * innerW;
-  const sy = (c) => pad.t + innerH - (c / maxC) * innerH;
+// Crisp Offline SVG Charts (Bloomberg / Engineering-Grade Clarity)
+function _shortMatName(name) {
+  return name
+    .replace("Aluminium ", "Al ")
+    .replace("High-Strength Steel", "HS Steel")
+    .replace("Titanium Ti-6Al-4V", "Ti-6Al-4V")
+    .replace("Magnesium ", "Mg ");
+}
 
+function buildParetoSvg(evals, spec, useLog = true) {
+  const W = 560, H = 338, pad = { l: 58, r: 26, t: 22, b: 56 };
+  const innerW = W - pad.l - pad.r, innerH = H - pad.t - pad.b;
+
+  const minM = Math.max(0, Math.min(...evals.map((e) => e.mass_kg), spec.max_mass_kg) * 0.72);
+  const maxM = Math.max(...evals.map((e) => e.mass_kg), spec.max_mass_kg) * 1.12;
+  const sx = (m) => pad.l + ((m - minM) / Math.max(maxM - minM, 1)) * innerW;
+
+  const rawCosts = evals.map((e) => Math.max(e.cost.total_inr, 1));
+  const minC = Math.min(...rawCosts, spec.max_cost_inr) * 0.75;
+  const maxC = Math.max(...rawCosts, spec.max_cost_inr) * 1.25;
+
+  const sy = (c) => {
+    const cv = Math.max(c, 1);
+    if (useLog) {
+      const lo = Math.log10(Math.max(minC, 1));
+      const hi = Math.log10(Math.max(maxC, 10));
+      return pad.t + innerH - ((Math.log10(cv) - lo) / Math.max(hi - lo, 0.1)) * innerH;
+    }
+    return pad.t + innerH - (cv / maxC) * innerH;
+  };
+
+  // Y-axis ticks (clean round log or linear ticks)
+  const yTickVals = useLog
+    ? [5000, 10000, 25000, 50000, 100000, 250000].filter((v) => v >= minC * 0.9 && v <= maxC * 1.05)
+    : [0, 0.25, 0.5, 0.75, 1].map((t) => maxC * t);
+  const grid = yTickVals
+    .map((v) => {
+      const y = sy(Math.max(v, 1));
+      const lbl = v >= 1000 ? `₹${Math.round(v / 1000)}k` : `₹${Math.round(v)}`;
+      return `<line x1="${pad.l}" y1="${y.toFixed(1)}" x2="${W - pad.r}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-width="0.8"/>
+              <text x="${pad.l - 8}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" font-size="10" fill="var(--on-surface-2)" font-family="IBM Plex Mono, monospace">${lbl}</text>`;
+    })
+    .join("");
+
+  const xTicks = [0, 0.25, 0.5, 0.75, 1]
+    .map((t) => {
+      const val = minM + (maxM - minM) * t;
+      const x = sx(val);
+      return `<line x1="${x.toFixed(1)}" y1="${pad.t}" x2="${x.toFixed(1)}" y2="${H - pad.b}" stroke="var(--border)" stroke-width="0.5" opacity="0.55"/>
+              <text x="${x.toFixed(1)}" y="${H - pad.b + 15}" text-anchor="middle" font-size="10" fill="var(--on-surface-2)" font-family="IBM Plex Mono, monospace">${val.toFixed(0)}</text>`;
+    })
+    .join("");
+
+  // Feasible green zone box (mass <= max_mass AND cost <= max_cost)
+  const fx2 = Math.max(pad.l, Math.min(W - pad.r, sx(spec.max_mass_kg)));
+  const fy1 = Math.max(pad.t, Math.min(H - pad.b, sy(spec.max_cost_inr)));
+  const feasibleRect = `<rect x="${pad.l}" y="${fy1.toFixed(1)}" width="${Math.max(0, fx2 - pad.l).toFixed(1)}" height="${Math.max(0, H - pad.b - fy1).toFixed(1)}" fill="var(--success)" opacity="0.06"/>`;
+
+  // Pareto dashed curve
   const paretoPts = evals
     .filter((e) => e.is_pareto)
     .sort((a, b) => a.mass_kg - b.mass_kg)
     .map((e) => `${sx(e.mass_kg).toFixed(1)},${sy(e.cost.total_inr).toFixed(1)}`)
     .join(" ");
 
-  const ticks = [0, 0.25, 0.5, 0.75, 1];
-  const grid = ticks
-    .map((t) => {
-      const y = pad.t + innerH * (1 - t);
-      const val = Math.round((maxC * t) / 1000);
-      return `<line x1="${pad.l}" y1="${y}" x2="${W - pad.r}" y2="${y}" stroke="var(--border)" stroke-width="0.8"/>
-              <text x="${pad.l - 8}" y="${y + 4}" text-anchor="end" font-size="10" fill="var(--on-surface-2)" font-family="IBM Plex Mono, monospace">${val}k</text>`;
-    })
-    .join("");
-  const xTicks = ticks
-    .map((t) => {
-      const x = pad.l + innerW * t;
-      const val = (maxM * t).toFixed(0);
-      return `<text x="${x}" y="${H - 22}" text-anchor="middle" font-size="10" fill="var(--on-surface-2)" font-family="IBM Plex Mono, monospace">${val}</text>`;
-    })
-    .join("");
+  // Non-overlapping label placement with clean leader lines
+  const winnerName = evals[0]?.verdict === "Recommended" ? evals[0].name : null;
+  const nodes = evals.map((e) => ({
+    e,
+    cx: sx(e.mass_kg),
+    cy: sy(e.cost.total_inr),
+    short: _shortMatName(e.name),
+    isWinner: e.name === winnerName,
+  }));
 
-  // Stagger labels cleanly to avoid overlap on close mass/cost clusters
-  const sortedForLabels = [...evals].sort((a, b) => sy(a.cost.total_inr) - sy(b.cost.total_inr));
-  const placedLabels = [];
-  const pts = sortedForLabels
-    .map((e) => {
-      const cx = sx(e.mass_kg), cy = sy(e.cost.total_inr);
-      const fill = e.status === "eligible" ? "var(--primary)" : "var(--muted)";
-      const r = e.is_pareto ? 6.5 : 5;
-      const anchor = cx > W - 135 ? "end" : "start";
-      const lx = anchor === "end" ? cx - 9 : cx + 9;
-      let ly = cy + 3;
-      for (const prev of placedLabels) {
-        if (Math.abs(prev.lx - lx) < 72 && Math.abs(prev.ly - ly) < 13) {
-          ly = prev.ly + 13;
+  // Separate left/right labels around dense clusters & resolve vertical collisions
+  nodes.sort((a, b) => a.cy - b.cy);
+  const labelSlots = [];
+  const labelOut = nodes.map((n) => {
+    const placeLeft = n.cx > W - 155;
+    let lx = placeLeft ? n.cx - 14 : n.cx + 14;
+    let ly = n.cy + 3.5;
+
+    // Push downward if too close to any previously placed label on same side
+    for (let iter = 0; iter < 8; iter++) {
+      let collided = false;
+      for (const s of labelSlots) {
+        if (Math.abs(s.lx - lx) < 78 && Math.abs(s.ly - ly) < 15) {
+          ly = s.ly + 15;
+          collided = true;
         }
       }
-      ly = Math.max(pad.t + 10, Math.min(H - pad.b - 6, ly));
-      placedLabels.push({ lx, ly });
-      const shortName = e.name
-        .replace("Aluminium ", "Al ")
-        .replace("High-Strength ", "HS ")
-        .replace("Titanium ", "Ti ")
-        .replace("Magnesium ", "Mg ");
-      return `<g>
-        <circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}" stroke="var(--surface)" stroke-width="1.5">
-          <title>${esc(e.name)} | ${e.mass_kg} kg | ${formatINR(e.cost.total_inr)} | ${e.verdict}</title>
-        </circle>
-        <text x="${lx}" y="${ly}" text-anchor="${anchor}" font-size="9.5" fill="var(--on-surface)" font-family="Inter, sans-serif">${esc(shortName)}</text>
-      </g>`;
-    })
-    .join("");
+      if (!collided) break;
+    }
+    // If pushed past bottom, shift upward cleanly
+    if (ly > H - pad.b - 6) {
+      ly = H - pad.b - 6;
+      for (const s of [...labelSlots].reverse()) {
+        if (Math.abs(s.lx - lx) < 78 && Math.abs(s.ly - ly) < 15) {
+          ly = s.ly - 15;
+        }
+      }
+    }
+    ly = Math.max(pad.t + 11, ly);
+    labelSlots.push({ lx, ly });
+
+    const leader =
+      Math.hypot(lx - n.cx, ly - 3 - n.cy) > 16
+        ? `<line x1="${n.cx.toFixed(1)}" y1="${n.cy.toFixed(1)}" x2="${(placeLeft ? lx + 3 : lx - 3).toFixed(1)}" y2="${(ly - 3).toFixed(1)}" stroke="var(--on-surface-2)" stroke-width="0.7" opacity="0.6"/>`
+        : "";
+    const fill = n.isWinner
+      ? "var(--success)"
+      : n.e.status === "eligible"
+        ? "var(--primary)"
+        : "var(--muted)";
+    const r = n.isWinner ? 7.5 : n.e.is_pareto ? 6 : 5;
+    const textFill = n.isWinner ? "var(--success)" : "var(--on-surface)";
+    const weight = n.isWinner ? "700" : "500";
+    const anchor = placeLeft ? "end" : "start";
+    const extra = n.isWinner ? " ★" : "";
+    return `<g>
+      ${leader}
+      <circle cx="${n.cx.toFixed(1)}" cy="${n.cy.toFixed(1)}" r="${r}" fill="${fill}" stroke="var(--surface)" stroke-width="1.8">
+        <title>${esc(n.e.name)} | ${n.e.mass_kg} kg | ${formatINR(n.e.cost.total_inr)} | ${n.e.verdict} | Surv ${n.e.critic.survival.toFixed(3)}</title>
+      </circle>
+      <text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="${anchor}" font-size="10" font-weight="${weight}" fill="${textFill}" font-family="Inter, sans-serif">${esc(n.short)}${extra}</text>
+    </g>`;
+  });
 
   return `<svg viewBox="0 0 ${W} ${H}">
+    ${feasibleRect}
     ${grid}${xTicks}
-    <line x1="${sx(spec.max_mass_kg)}" y1="${pad.t}" x2="${sx(spec.max_mass_kg)}" y2="${H - pad.b}" stroke="var(--critical)" stroke-dasharray="4 3" stroke-width="1.2"/>
-    <text x="${sx(spec.max_mass_kg) - 4}" y="${pad.t + 12}" text-anchor="end" font-size="9.5" fill="var(--critical)" font-family="IBM Plex Mono, monospace">Max ${spec.max_mass_kg}kg</text>
-    <line x1="${pad.l}" y1="${sy(spec.max_cost_inr)}" x2="${W - pad.r}" y2="${sy(spec.max_cost_inr)}" stroke="var(--warning)" stroke-dasharray="4 3" stroke-width="1.2"/>
-    <text x="${W - pad.r - 4}" y="${sy(spec.max_cost_inr) - 4}" text-anchor="end" font-size="9.5" fill="var(--warning)" font-family="IBM Plex Mono, monospace">Max ₹${Math.round(spec.max_cost_inr / 1000)}k</text>
-    ${paretoPts ? `<polyline points="${paretoPts}" fill="none" stroke="var(--success)" stroke-width="2" stroke-dasharray="5 3"/>` : ""}
-    ${pts}
-    <text x="${pad.l + innerW / 2}" y="${H - 5}" text-anchor="middle" font-size="11" fill="var(--on-surface-2)">Panel Mass (kg)</text>
-    <text x="14" y="${pad.t + innerH / 2}" text-anchor="middle" font-size="11" fill="var(--on-surface-2)" transform="rotate(-90 14 ${pad.t + innerH / 2})">Cost (INR)</text>
+    <line x1="${pad.l}" y1="${H - pad.b}" x2="${W - pad.r}" y2="${H - pad.b}" stroke="var(--border)" stroke-width="1.2"/>
+    <line x1="${pad.l}" y1="${pad.t}" x2="${pad.l}" y2="${H - pad.b}" stroke="var(--border)" stroke-width="1.2"/>
+    <line x1="${fx2.toFixed(1)}" y1="${pad.t}" x2="${fx2.toFixed(1)}" y2="${H - pad.b}" stroke="var(--critical)" stroke-dasharray="4 3" stroke-width="1.2"/>
+    <text x="${(fx2 - 4).toFixed(1)}" y="${pad.t + 12}" text-anchor="end" font-size="9.5" fill="var(--critical)" font-family="IBM Plex Mono, monospace">Max ${spec.max_mass_kg}kg</text>
+    <line x1="${pad.l}" y1="${fy1.toFixed(1)}" x2="${W - pad.r}" y2="${fy1.toFixed(1)}" stroke="var(--warning)" stroke-dasharray="4 3" stroke-width="1.2"/>
+    <text x="${W - pad.r - 4}" y="${(fy1 - 4).toFixed(1)}" text-anchor="end" font-size="9.5" fill="var(--warning)" font-family="IBM Plex Mono, monospace">Max ₹${Math.round(spec.max_cost_inr / 1000)}k</text>
+    ${paretoPts ? `<polyline points="${paretoPts}" fill="none" stroke="var(--success)" stroke-width="2" stroke-dasharray="5 3" opacity="0.85"/>` : ""}
+    ${labelOut.join("")}
+    <text x="${pad.l + innerW / 2}" y="${H - 22}" text-anchor="middle" font-size="11" fill="var(--on-surface-2)">Panel Mass (kg) · Green shaded box = Feasible Zone</text>
+    <text x="14" y="${pad.t + innerH / 2}" text-anchor="middle" font-size="11" fill="var(--on-surface-2)" transform="rotate(-90 14 ${pad.t + innerH / 2})">Total Cost (INR${useLog ? ", log scale" : ""})</text>
+    <g transform="translate(${pad.l}, ${H - 6})">
+      <circle cx="5" cy="-4" r="4" fill="var(--success)"/><text x="13" y="-1" font-size="9.5" fill="var(--on-surface-2)">Winner ★</text>
+      <circle cx="76" cy="-4" r="4" fill="var(--primary)"/><text x="84" y="-1" font-size="9.5" fill="var(--on-surface-2)">Eligible</text>
+      <circle cx="140" cy="-4" r="4" fill="var(--muted)"/><text x="148" y="-1" font-size="9.5" fill="var(--on-surface-2)">Rejected</text>
+      <line x1="208" y1="-4" x2="226" y2="-4" stroke="var(--success)" stroke-width="2" stroke-dasharray="4 2"/><text x="231" y="-1" font-size="9.5" fill="var(--on-surface-2)">Pareto front</text>
+    </g>
   </svg>`;
 }
 
 function buildPBestSvg(evals) {
   const ordered = [...evals].sort((a, b) => b.p_best - a.p_best);
-  const W = 540, H = 310, pad = { l: 138, r: 44, t: 18, b: 30 };
+  const W = 560, H = 338, pad = { l: 142, r: 62, t: 18, b: 36 };
   const innerW = W - pad.l - pad.r, innerH = H - pad.t - pad.b;
   const rowH = innerH / Math.max(ordered.length, 1);
 
   const bars = ordered
     .map((e, i) => {
       const y = pad.t + i * rowH + rowH * 0.2;
-      const h = Math.max(rowH * 0.6, 10);
-      const w = Math.max(e.p_best * innerW, 1.5);
-      const fill = e.status === "eligible" ? "var(--primary)" : "var(--border)";
+      const h = Math.max(rowH * 0.6, 12);
+      const w = Math.max(e.p_best * innerW, 2);
+      const isTop = i === 0 && e.p_best > 0;
+      const fill = isTop
+        ? "var(--success)"
+        : e.status === "eligible"
+          ? "var(--primary)"
+          : "var(--border)";
       return `<g>
-        <text x="${pad.l - 8}" y="${y + h * 0.72}" text-anchor="end" font-size="10.5" fill="var(--on-surface)">${esc(e.name)}</text>
-        <rect x="${pad.l}" y="${y}" width="${innerW}" height="${h}" rx="3" fill="var(--surface-2)"/>
-        <rect x="${pad.l}" y="${y}" width="${w}" height="${h}" rx="3" fill="${fill}">
+        <text x="${pad.l - 10}" y="${(y + h * 0.7).toFixed(1)}" text-anchor="end" font-size="11" font-weight="${isTop ? "700" : "400"}" fill="var(--on-surface)">${esc(e.name)}</text>
+        <rect x="${pad.l}" y="${y.toFixed(1)}" width="${innerW}" height="${h.toFixed(1)}" rx="4" fill="var(--surface-2)"/>
+        <rect x="${pad.l}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${fill}">
           <title>${esc(e.name)}: ${(e.p_best * 100).toFixed(1)}%</title>
         </rect>
-        <text x="${pad.l + w + 6}" y="${y + h * 0.72}" font-size="10" fill="var(--on-surface-2)" font-family="IBM Plex Mono, monospace">${(e.p_best * 100).toFixed(1)}%</text>
+        <text x="${(pad.l + w + 8).toFixed(1)}" y="${(y + h * 0.7).toFixed(1)}" font-size="10.5" font-weight="${isTop ? "700" : "400"}" fill="${isTop ? "var(--success)" : "var(--on-surface-2)"}" font-family="IBM Plex Mono, monospace">${(e.p_best * 100).toFixed(1)}%</text>
       </g>`;
     })
     .join("");
 
   return `<svg viewBox="0 0 ${W} ${H}">${bars}
-    <text x="${pad.l + innerW / 2}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--on-surface-2)">Probability of Ranking #1 (Dirichlet Weights + Property Uncertainty)</text>
+    <text x="${pad.l + innerW / 2}" y="${H - 10}" text-anchor="middle" font-size="11" fill="var(--on-surface-2)">Probability of Ranking #1 (10,000 Monte Carlo Trials)</text>
   </svg>`;
 }
 
@@ -805,11 +884,15 @@ function buildHistogramSvg(hist) {
 }
 
 function renderCharts(data) {
+  const useLog = state.paretoLog !== false;
   $("charts-content").innerHTML = `
     <div class="charts-2">
       <div class="card">
-        <h2 class="card-title">Mass vs. Total Cost (Pareto Front Highlighted)</h2>
-        <div class="chart-box">${buildParetoSvg(data.evaluations, data.spec)}</div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px">
+          <h2 class="card-title" style="margin:0">Mass vs. Total Cost (Pareto Front)</h2>
+          <button type="button" class="btn btn-sm" id="btn-toggle-log">${useLog ? "Switch to Linear" : "Switch to Log Scale"}</button>
+        </div>
+        <div class="chart-box">${buildParetoSvg(data.evaluations, data.spec, useLog)}</div>
       </div>
       <div class="card">
         <h2 class="card-title">Ranking Confidence: P(best)</h2>
@@ -821,6 +904,10 @@ function renderCharts(data) {
       <div class="chart-box">${buildHistogramSvg(data.histogram)}</div>
     </div>
   `;
+  $("btn-toggle-log").addEventListener("click", () => {
+    state.paretoLog = !useLog;
+    renderCharts(data);
+  });
 }
 
 function renderReports() {
