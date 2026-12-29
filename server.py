@@ -548,7 +548,13 @@ def run_simulation(req: RunRequest) -> Dict[str, Any]:
 
     winner_eval = battle.winner
     est_deflection_mm = round((spec.load_n / spec.stiffness_n_per_m) * 1000.0, 2)
-    histogram = _build_histogram_data(winner_eval, n_samples=req.mc_runs, seed=req.seed)
+    winner_seed = req.seed
+    if winner_eval is not None:
+        for idx, mat in enumerate(materials):
+            if mat.name == winner_eval.material.name:
+                winner_seed = req.seed + idx
+                break
+    histogram = _build_histogram_data(winner_eval, n_samples=req.mc_runs, seed=winner_seed)
 
     df = evaluations_to_dataframe(battle.final_evaluations)
     csv_text = df.to_csv(index=False)
